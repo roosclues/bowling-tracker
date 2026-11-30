@@ -1,8 +1,10 @@
 // End-of-game summary: score, how it compares, marks, and a frame-by-frame review. Any ball
 // can be opened to add or change its details (feet, arrow, pin hit…) after the game. Your
 // note on the lane sits above Another game, to add one while it's fresh.
+// A game finished with a typed score (Add a score) shows the score and how it compares only,
+// with Change score and a way back to logging its balls.
 
-import { db, save, findSession, findGame, newGame, unstampGoals } from '../storage.js';
+import { db, save, findSession, findGame, newGame, unstampGoals, currentGame, clearTypedScore } from '../storage.js';
 import { marks, isFreshRack, isSplit, ALL_PINS } from '../scoring.js';
 import { scoreboardHTML } from '../scoreboard.js';
 import { computeStats, finishedGames, seriesOf, scoreWithSpares, spareAimFor } from '../stats.js';
@@ -13,7 +15,7 @@ import { hitLabel } from '../terms.js';
 import { miniPins } from '../pins.js';
 import { esc, fmtPct, go, avg, plural, fmtSpeed, toast, tapGuard } from '../util.js';
 import { topbar, icon, tipsHTML } from '../ui.js';
-import { reopenLastBall, ballsWithoutLine } from './game.js';
+import { reopenLastBall, ballsWithoutLine, resetEntry, logBalls } from './game.js';
 import { showLanes, laneNoteRow } from './lanes.js';
 import { showStatsTab } from './stats.js';
 import { milestones, milestonesForGame } from '../milestones.js';
@@ -34,22 +36,25 @@ function shotRow(shots, i, m, f) {
   const s = shots[i];
   const fresh = isFreshRack(shots, i);
   const left = s.standing.length;
+  // Entered by its count: how many pins it left is known, which ones isn't.
+  const seen = !s.unknown;
   // A spare you missed: offer to practise that leave.
-  const missed = fresh && left > 0 && left < ALL_PINS.length && shots[i + 1]?.standing.length > 0;
+  const missed = fresh && seen && left > 0 && left < ALL_PINS.length && shots[i + 1]?.standing.length > 0;
   const parts = [];
   if (s.feet != null) parts.push(`Feet ${s.feet}`);
   if (s.target != null) parts.push(`Arrow ${s.target}`);
   if (s.breakpoint != null) parts.push(`Breakpoint ${s.breakpoint}`);
   if (s.hit) parts.push(hitLabel(s.hit));
   if (s.speed != null) parts.push(fmtSpeed(s.speed, db.settings.speedUnit));
-  const split = fresh && isSplit(s.standing);
+  const split = fresh && seen && isSplit(s.standing);
   let result = fresh ? 'Strike' : 'Spare';
   if (left === 10) result = 'No pins down';
+  else if (left && !seen) result = `Left ${plural(left, 'pin')}`;
   else if (left) result = `Left ${s.standing.join('-')}${split ? ' <span class="tag-split">split</span>' : ''}`;
   return `
     <div class="shot-row">
       <span class="mark">${m[i]}</span>
-      ${left ? miniPins(s.standing, 34) : '<span class="mini-gap"></span>'}
+      ${left && seen ? miniPins(s.standing, 34) : '<span class="mini-gap"></span>'}
       <div class="shot-info">
         <div>${result}</div>
         ${parts.length ? `<div class="sub">${parts.join(' · ')}</div>` : ''}
@@ -87,15 +92,16 @@ export function render(root, sid, gid) {
   // The 3-game series, once this session's first three games are done (and this is one of them).
   const series = session.games.filter((g) => g.done).indexOf(game) < 3 ? seriesOf(session) : null;
   const missing = ballsWithoutLine(game).length;
+  // Only offered to someone who logs feet and arrow: with Pins only or Score only, every ball
+  // would be "missing" them, every game. Tapping a ball still opens it.
+  const logsLine = db.settings.log === 'line' || db.settings.log === 'all';
   // On a league night: the score with the handicap from the league average going into it.
   const handicap = session.league && db.settings.league.on ? leagueStanding(db.sessions, db.settings.league, session).handicap : null;
 
-  root.innerHTML = `
-    ${topbar({
-      back: `#/session/${sid}`, title: `Game ${gameNo} summary`, sub: esc(session.center || ''),
-      right: `<button type="button" class="tb-action" data-act="share" id="shareGame" aria-label="Share this game">${icon('share', 20)}</button>`,
-    })}
-    <div class="page">
+  // The final score was typed in: no scoreboard, strikes or spares to show for this game.
+  const typed = game.typed != null;
+  const balls = game.frames.reduce((n, shots) => n + shots.length, 0);
+  const hero = `
       <section class="hero final">
         <div class="hero-label">Final score</div>
         ${newHigh ? '<div class="pill new-high">New high game!</div>' : ''}
@@ -108,10 +114,42 @@ export function render(root, sid, gid) {
             <b class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? `+${diff}` : diff < 0 ? `${diff}` : '±0'}</b>
             vs your average (${before})
           </div>` : ''}
-        <div class="sb-wrap">${scoreboardHTML(game.frames)}</div>
-      </section>
+        ${typed ? '' : `<div class="sb-wrap">${scoreboardHTML(game.frames)}</div>`}
+      </section>`;
+  const seriesLine = series !== null ? `<p class="meta center" id="series">3-game series: <strong>${series}</strong></p>` : '';
+  const nextUp = `
+      ${laneNoteRow(session)}
+      <div class="actions-row">
+        <button class="btn primary" data-act="another">${icon('plus')} Another game</button>
+        <a class="btn" href="#/">Done for today</a>
+      </div>`;
+  const moveBtn = `<button class="btn block" data-act="move" id="moveGame">${icon('calendar', 20)} Move to another date</button>`;
+  const deleteBtn = `<button class="btn danger" data-act="delete">${icon('trash', 20)} Delete game</button>`;
+
+  root.innerHTML = typed ? `
+    ${topbar({ back: `#/session/${sid}`, title: `Game ${gameNo} summary`, sub: esc(session.center || '') })}
+    <div class="page">
+      ${hero}
+      <p class="hint center" id="typedInfo">Score typed in${balls
+        ? `. The ${plural(balls, 'ball')} you logged still count in your strike and spare stats.`
+        : ', so there are no strikes or spares to show.'}</p>
+      ${seriesLine}
+      ${nextUp}
+      <div class="actions-row">
+        <button class="btn" data-act="changescore" id="changeScore">${icon('edit', 20)} Change score</button>
+        ${deleteBtn}
+      </div>
+      ${moveBtn}
+      <p class="hint center"><button type="button" class="link" data-act="logballs" id="logBalls">Have the scoresheet? Log the balls instead</button></p>
+    </div>` : `
+    ${topbar({
+      back: `#/session/${sid}`, title: `Game ${gameNo} summary`, sub: esc(session.center || ''),
+      right: `<button type="button" class="tb-action" data-act="share" id="shareGame" aria-label="Share this game">${icon('share', 20)}</button>`,
+    })}
+    <div class="page">
+      ${hero}
       <p class="hint center">Tap any ball to add or change its details.</p>
-      ${missing ? `
+      ${missing && logsLine ? `
         <button type="button" class="btn block" data-act="review" id="reviewBtn">${icon('edit', 20)} Add details · ${plural(missing, 'ball')} to fill in</button>` : ''}
       <div class="tiles four">
         <div class="tile"><div class="tv">${st.strikes}</div><div class="tl">Strikes</div></div>
@@ -121,15 +159,10 @@ export function render(root, sid, gid) {
       </div>
       <p class="meta center">Strike rate ${fmtPct(st.strikes, st.firstBalls)} · Spare rate ${fmtPct(st.sparesMade, st.spareChances)}${st.splits ? ` · ${plural(st.splits, 'split')}` : ''}</p>
       ${withSpares > game.score ? `<p class="meta center" id="whatIf">If you'd picked up every spare: <strong>${withSpares}</strong></p>` : ''}
-      ${series !== null ? `<p class="meta center" id="series">3-game series: <strong>${series}</strong></p>` : ''}
+      ${seriesLine}
 
       ${tipsHTML(hints)}
-
-      ${laneNoteRow(session)}
-      <div class="actions-row">
-        <button class="btn primary" data-act="another">${icon('plus')} Another game</button>
-        <a class="btn" href="#/">Done for today</a>
-      </div>
+      ${nextUp}
 
       <h3 class="section">Frame by frame</h3>
       <div class="frames-review">
@@ -141,9 +174,9 @@ export function render(root, sid, gid) {
 
       <div class="actions-row">
         <button class="btn" data-act="undo">${icon('undo', 20)} Undo last ball</button>
-        <button class="btn danger" data-act="delete">${icon('trash', 20)} Delete game</button>
+        ${deleteBtn}
       </div>
-      <button class="btn block" data-act="move" id="moveGame">${icon('calendar', 20)} Move to another date</button>
+      ${moveBtn}
     </div>`;
 
   // Editing screens replace the summary in the history and come back to it with replace too,
@@ -163,6 +196,23 @@ export function render(root, sid, gid) {
       showStatsTab('lifetime', '#milestones');
     } else if (act === 'move') {
       go(`#/move/${sid}/${gid}`, { replace: true });
+    } else if (act === 'changescore') {
+      go(`#/score/${sid}/${gid}`, { replace: true });
+    } else if (act === 'logballs') {
+      // One game in progress at a time: it's what Home and the Bowl tab continue. Go to it,
+      // as the session's "Bowl another game" does.
+      const open = currentGame();
+      if (open) {
+        toast('Finish the game in progress first');
+        go(`#/game/${open.session.id}/${open.game.id}`);
+        return;
+      }
+      if (!confirm(`Take away the typed score (${game.score}) and log this game ball by ball?`)) return;
+      clearTypedScore(game);
+      resetEntry(); // nothing left over from before the score was typed
+      logBalls();
+      save();
+      go(`#/game/${sid}/${gid}`, { replace: true });
     } else if (act === 'lanenote') {
       showLanes({ center: session.center, lane: session.lane, sid, back: `#/summary/${sid}/${gid}` });
     } else if (act === 'another') {

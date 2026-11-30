@@ -58,9 +58,9 @@ function monthBestsCard(st) {
       <div class="card-h"><h3>Best of the month</h3></div>
       <ul class="kv side linked">
         ${bestRow('High game', b.high.score, b.high)}
-        ${bestRow('Most strikes in a game', b.strikes.strikes, b.strikes)}
+        ${b.strikes.strikes ? bestRow('Most strikes in a game', b.strikes.strikes, b.strikes) : ''}
         ${b.session ? bestRow('Best session average', Math.round(b.session.average), b.session, plural(b.session.games, 'game')) : ''}
-        ${bestRow('Fewest open frames', b.fewestOpens.opens, b.fewestOpens, b.fewestOpens.opens === 0 ? 'a clean game!' : '')}
+        ${b.fewestOpens ? bestRow('Fewest open frames', b.fewestOpens.opens, b.fewestOpens, b.fewestOpens.opens === 0 ? 'a clean game!' : '') : ''}
       </ul>
     </section>`;
 }
@@ -104,7 +104,7 @@ function monthlyBody(months) {
   // The tiles' numbers for a month, to show how this one changed from the one before.
   const nums = (x) => ({
     average: Math.round(x.average), high: x.high, games: x.games.length, strikes: pct(x.strikes, x.firstBalls),
-    spares: pct(x.sparesMade, x.spareChances), opens: Number((x.opens / x.games.length).toFixed(1)),
+    spares: pct(x.sparesMade, x.spareChances), opens: x.opensPerGame == null ? null : Number(x.opensPerGame.toFixed(1)),
   });
   const now = nums(st);
   const before = prev ? nums(prev.st) : null;
@@ -122,7 +122,7 @@ function monthlyBody(months) {
       ${tile(st.games.length, 'Games', vs('games', { up: null }))}
       ${tile(fmtPct(st.strikes, st.firstBalls), 'Strikes', vs('strikes'))}
       ${tile(fmtPct(st.sparesMade, st.spareChances), 'Spares made', vs('spares'))}
-      ${tile((st.opens / st.games.length).toFixed(1), 'Open frames a game', vs('opens', { up: false, digits: 1 }))}
+      ${tile(now.opens == null ? '–' : now.opens.toFixed(1), 'Open frames a game', vs('opens', { up: false, digits: 1 }))}
     </div>
     ${monthCompareCard(cur, prev)}
     ${monthBestsCard(st)}

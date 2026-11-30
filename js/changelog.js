@@ -11,6 +11,21 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261201-0319',
+    title: 'Frame scores and Score only: log a game without tapping pins',
+    items: [
+      'What to log has a new choice, Frame scores: each ball is one tap on a keypad (X, 9 down to 0, then / for the spare), without saying which pins were left. Your score, strikes, spares and open frames all count.',
+      'Didn\'t see which pins were left on one ball? On the pin screens, tap "Not sure which pins? Enter the count" under the pins. Feet and arrow are still saved with that ball. Balls entered by count are left out of your leaves, splits and the spare aim, which need the pins themselves; tap the ball on the scoreboard later to set them.',
+      'Another new choice, Score only: instead of each ball, the game screen asks for the final score. Pick it when you start a session, or in the middle of a game (the balls you already logged stay saved). What to log stays as you set it until you pick another choice.',
+      'Forgot to log a game? "Add a score" on Home or on a session adds it afterwards. "Save · add another game" lets you type a whole night in a row.',
+      'A game with a typed score counts toward your average, high game, series, league handicap and score milestones. Strikes, spares and open frames only count for the balls you logged, so those numbers stay true.',
+      'Have the scoresheet later? Open the game and tap "Log the balls instead". You can also change the score, move the game to another date or delete it.',
+      'Changing What to log in the middle of a ball now keeps the feet, arrow and details you had set. Tapping the scoreboard to fix an earlier ball, or Undo, no longer loses the ball you were entering.',
+      'Fixes: Undo could bring a ball back with pins that were already down; fixing a ball in the 10th frame could change the next ball without asking; adding details to an old game could remove its "Goal reached"; a fix that removes a ball now always asks first, and a pin fix opened from Add details can be cancelled.',
+      'The scoreboard\'s small boxes are easier to tap, and "Add details" on the summary only shows when you log feet and arrow.',
+    ],
+  },
+  {
     version: 'v20261120-1446',
     title: 'Calmer text, and a scoreboard that fits small phones',
     items: [

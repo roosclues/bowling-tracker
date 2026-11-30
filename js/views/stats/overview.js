@@ -100,9 +100,9 @@ function bestsCard(b) {
       <ul class="kv side linked">
         ${bestRow('High game', b.high.score, b.high)}
         ${b.session ? bestRow('Best session average', Math.round(b.session.average), b.session, plural(b.session.games, 'game')) : ''}
-        ${bestRow('Most strikes in a game', b.strikes.strikes, b.strikes)}
+        ${b.strikes.strikes ? bestRow('Most strikes in a game', b.strikes.strikes, b.strikes) : ''}
         ${streak ? bestRow('Strikes in a row', streak, b.streak, STREAK_NAMES[streak] ?? (streak >= 4 ? `a ${streak}-bagger` : '')) : ''}
-        ${bestRow('Fewest open frames', b.fewestOpens.opens, b.fewestOpens, b.fewestOpens.opens === 0 ? 'a clean game!' : '')}
+        ${b.fewestOpens ? bestRow('Fewest open frames', b.fewestOpens.opens, b.fewestOpens, b.fewestOpens.opens === 0 ? 'a clean game!' : '') : ''}
         ${b.series ? bestRow('High series', b.series.score, b.series, '3 games') : ''}
       </ul>
     </section>`;
@@ -141,7 +141,7 @@ function trendCard(st, perSession) {
 
 // One line on Overview when missed spares cost enough to mention; it opens Spares.
 function spareCostLine(st) {
-  const lost = st.games.length >= COST_MIN_GAMES ? sparePinsLost(st) : null;
+  const lost = st.logged >= COST_MIN_GAMES ? sparePinsLost(st) : null;
   if (!lost || lost.all < COST_SHOWN) return '';
   return `<button type="button" class="link stat-link" id="sparesCost" data-goto="spares">Missed spares cost you about ${Math.round(lost.all)} pins a game →</button>`;
 }
@@ -155,7 +155,7 @@ export function body({ st, sessions, hints }) {
         ${tile(st.games.length, 'Games')}
         ${tile(fmtPct(st.strikes, st.firstBalls), 'Strikes')}
         ${tile(fmtPct(st.sparesMade, st.spareChances), 'Spares made')}
-        ${tile((st.opens / st.games.length).toFixed(1), 'Open frames a game')}
+        ${tile(st.opensPerGame == null ? '–' : st.opensPerGame.toFixed(1), 'Open frames a game')}
       </div>
       ${spareCostLine(st)}
       ${progressCard(progress(sessions), st.games.length)}

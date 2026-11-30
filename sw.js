@@ -2,7 +2,7 @@
 // served only from that version's cache, so old and new files can never mix.
 // Bump VERSION on every deploy (python tools/bump_version.py), or phones keep the old app.
 
-const VERSION = 'v20261120-1446';
+const VERSION = 'v20261201-0319';
 const CACHE = `bowling-${VERSION}`;
 const FILES = [
   './',
@@ -44,6 +44,7 @@ const FILES = [
   'js/views/home.js',
   'js/views/lanes.js',
   'js/views/practice.js',
+  'js/views/score.js',
   'js/views/session.js',
   'js/views/settings.js',
   'js/views/stats.js',

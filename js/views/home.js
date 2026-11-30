@@ -1,4 +1,4 @@
-// Home: continue/start bowling, practice and goals, headline stats, session history.
+// Home: continue/start bowling, practice, adding a score and goals, headline stats, session history.
 
 import { db, currentGame, backupDue } from '../storage.js';
 import { computeStats, progress, practiceByLeave } from '../stats.js';
@@ -98,6 +98,7 @@ export function render(root) {
     <a class="btn ${cur || again ? 'on-dark' : 'primary'} block big" href="#/new">${icon('plus')} ${again ? 'New session…' : 'New session'}</a>
     <div class="actions-row">
       <a class="btn on-dark" href="#/practice">${icon('target', 20)} Spare practice</a>
+      <a class="btn on-dark" href="#/score" id="addScore">${icon('edit', 20)} Add a score</a>
       ${offerGoals ? `<a class="btn on-dark" href="#/goals">${icon('flag', 20)} Set a goal</a>` : ''}
     </div>
     ${practiceToday()}`;
@@ -141,11 +142,12 @@ export function render(root) {
           ${sparkline(recent)}
           ${ctas}
         </section>
-        <div class="tiles">
+        ${all.firstBalls ? `
+        <div class="tiles" id="homeTiles">
           <div class="tile"><div class="tv">${fmtPct(all.strikes, all.firstBalls)}</div><div class="tl">Strikes</div></div>
           <div class="tile"><div class="tv">${fmtPct(all.sparesMade, all.spareChances)}</div><div class="tl">Spares made</div></div>
           <div class="tile"><div class="tv">${all.firstBallAvg === null ? '–' : all.firstBallAvg.toFixed(1)}</div><div class="tl">1st-ball pins</div></div>
-        </div>` : `
+        </div>` : ''}` : `
         <section class="hero welcome">
           <h2>Welcome to your bowling log</h2>
           <p>Log every ball: where your feet started, which arrow the ball rolled over, and which pins were left. After a few games, Stats shows which lines get you the most strikes.</p>

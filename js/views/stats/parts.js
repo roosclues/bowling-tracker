@@ -17,6 +17,9 @@ const METRICS = [
   { label: 'Pocket hits', get: (s) => (hitCount(s) >= 3 ? pct(s.hits.pocket ?? 0, hitCount(s)) : null), fmt: (v) => `${v}%`, up: true },
 ];
 
+// For First ball and Spares when the chosen games only have a typed score: no balls to study.
+export const NO_BALLS = '<div class="empty" id="noBalls"><p>These games have a final score only. Log a game ball by ball to fill this in.</p></div>';
+
 export const STATE_WORD = { better: 'Better', worse: 'Worse', same: 'Same' };
 export const table = (inner, cls = '') => `<div class="tbl-wrap"><table class="tbl${cls ? ` ${cls}` : ''}">${inner}</table></div>`;
 export const tile = (value, label, change = '') => `<div class="tile"><div class="tv">${value}</div><div class="tl">${label}</div>${change}</div>`;

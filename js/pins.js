@@ -40,6 +40,7 @@ export function mountPins(container, { available, standing, readOnly = false, on
     for (const g of svg.querySelectorAll('.pin')) {
       const p = Number(g.dataset.pin);
       g.classList.toggle('gone', !avail.has(p));
+      if (!avail.has(p)) g.setAttribute('aria-disabled', 'true');
       g.classList.toggle('up', standing.has(p));
       g.setAttribute('aria-pressed', standing.has(p) ? 'true' : 'false');
     }

@@ -114,8 +114,8 @@ export function render(root) {
 
       <section class="card" id="logCard">
         <div class="card-h"><h3>What to log</h3>${infoButton('log')}</div>
-        <p class="hint">What the game screen asks for on each ball. Anything you skip can be filled in from the game summary.</p>
-        <div class="seg full">${logChips(db.settings.log)}</div>
+        <p class="hint">What the game screen asks for: the final score only, each ball's pin count, or the pins themselves and more. Anything you skip can be filled in from the game summary.</p>
+        <div class="seg full log-chips">${logChips(db.settings.log)}</div>
       </section>
 
       ${leagueCard()}
@@ -149,7 +149,7 @@ export function render(root) {
 
       <section class="card">
         <h3>Export</h3>
-        <p class="hint">A spreadsheet (CSV) with one row per ball, plus your spare practice tries. Opens in Excel or Google Sheets.</p>
+        <p class="hint">A spreadsheet (CSV) with one row per ball, plus your spare practice tries. A game added as a score only gets one row. Opens in Excel or Google Sheets.</p>
         <button class="btn block" data-act="csv">${icon('table', 20)} Export CSV${shareCSV ? '…' : ''}</button>
       </section>
 

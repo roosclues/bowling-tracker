@@ -3,6 +3,7 @@
 // A game is an array of 10 frames; each frame is an array of shots.
 // A shot records which pins were still STANDING after it: { standing: [pin numbers] }.
 // Pins knocked down are derived from what was standing before the shot.
+// A shot entered by its count only has `unknown: true` and stand-in pins (see countShot).
 
 export const ALL_PINS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -27,6 +28,24 @@ export function isFreshRack(shots, shotIndex) {
   return shotIndex === 0 || shots[shotIndex - 1].standing.length === 0;
 }
 
+// A ball entered by how many pins it knocked down, not which ones (Frame scores, or "Not sure
+// which pins?"). `standing` then holds that many stand-ins taken from the pins it was thrown at
+// (`before`), and `unknown` says so: scoring works as ever, and anything about which pins you
+// leave skips the ball. A strike, a spare or a ball that touched nothing is known exactly,
+// unless the pins it was thrown at were stand-ins themselves (`fromUnknown`).
+export function countShot(before, down, fromUnknown = false) {
+  const left = Math.min(before.length, Math.max(0, before.length - down));
+  const shot = { standing: before.slice(0, left) };
+  if (left > 0 && (left < before.length || fromUnknown)) shot.unknown = true;
+  return shot;
+}
+
+// True when the pins ball `shotIndex` of a frame was thrown at are stand-ins: the ball before
+// it was entered by its count and left some.
+export function leaveUnknown(shots, shotIndex) {
+  return shotIndex > 0 && !!shots[shotIndex - 1].unknown;
+}
+
 export function knocked(shots) {
   return shots.map((s, i) => pinsBefore(shots, i).length - s.standing.length);
 }
@@ -44,13 +63,16 @@ export function frameDone(frameIndex, shots) {
 // A frame's balls after one of them was changed: each later ball stays while the frame still
 // needs it and its pins still fit (a 9 can't follow a ball that left only the 10 pin); the
 // rest are dropped. A strike made a 9 then needs its 2nd ball (frameDone says so); a 9 made a
-// strike loses its 2nd ball. Returns { shots, dropped }.
-export function repairFrame(frameIndex, shots) {
+// strike loses its 2nd ball. With `original` (the frame before the change), a later ball is
+// also dropped when its rack changed: in the 10th, the spare after a 7 can't stand in for the
+// ball after a strike, which was thrown at ten pins. Returns { shots, dropped }.
+export function repairFrame(frameIndex, shots, original = null) {
   const kept = [];
   for (const [i, shot] of shots.entries()) {
     if (i > 0 && frameDone(frameIndex, kept)) break;
     const allowed = new Set(pinsBefore(kept, i));
     if (!shot.standing.every((p) => allowed.has(p))) break;
+    if (original && i < original.length && isFreshRack(kept, i) !== isFreshRack(original, i)) break;
     kept.push(shot);
   }
   return { shots: kept, dropped: shots.length - kept.length };
@@ -102,6 +124,14 @@ export function scoreGame(frames) {
     cumulative[f] = total;
   }
   return { cumulative, total };
+}
+
+// The most a game can still end on: every ball left to throw clears the rack (a strike, or
+// the spare). A finished game's own score.
+export function maxScore(frames) {
+  const rest = Array.from({ length: 10 }, (_, f) => (frames[f] || []).map((s) => ({ standing: s.standing })));
+  for (let pos = nextShot(rest); pos; pos = nextShot(rest)) rest[pos.frame].push({ standing: [] });
+  return scoreGame(rest).total;
 }
 
 // Scoreboard symbols for each shot of a frame: X, /, -, or a number.

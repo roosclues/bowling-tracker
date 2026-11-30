@@ -96,6 +96,10 @@ export function finishedGames(sessions) {
   return games.sort((a, b) => a.session.date.localeCompare(b.session.date));
 }
 
+// The games of a finishedGames list that were logged ball by ball. A game finished with a typed
+// score counts for scores (average, high, series), not for what needs every frame of a game.
+const fullyLogged = (games) => games.filter((x) => x.game.typed == null);
+
 export function computeStats(sessions) {
   return kept('stats', sessions, () => statsOf(sessions));
 }
@@ -111,17 +115,23 @@ function statsOf(sessions) {
   const sparesMade = spareChances.filter((x) => x.next.standing.length === 0);
   const singleChances = spareChances.filter((x) => x.shot.standing.length === 1);
   const singleMade = singleChances.filter((x) => x.next.standing.length === 0);
+  // A ball entered by its count (shot.unknown) says how many pins it left, not which: it counts
+  // for strikes, spares and single pins, and is left out of anything about the pins themselves
+  // (splits, which leaves you get, what pocket hits leave, the spare aim).
+  const seen = (x) => !x.shot.unknown;
   // The other spare chances: splits, and leaves of 2 or more pins that aren't splits.
-  const splitChances = spareChances.filter((x) => isSplit(x.shot.standing));
+  const splitChances = spareChances.filter((x) => seen(x) && isSplit(x.shot.standing));
   const splitMade = splitChances.filter((x) => x.next.standing.length === 0);
-  const multiChances = spareChances.filter((x) => x.shot.standing.length > 1 && !isSplit(x.shot.standing));
+  const multiChances = spareChances.filter((x) => seen(x) && x.shot.standing.length > 1 && !isSplit(x.shot.standing));
   const multiMade = multiChances.filter((x) => x.next.standing.length === 0);
-  const splits = leaveShots.filter((x) => isSplit(x.shot.standing));
+  const splits = leaveShots.filter((x) => seen(x) && isSplit(x.shot.standing));
 
-  // Open frames: completed frames with no strike or spare.
-  let frames = 0;
+  // Open frames: completed frames with no strike or spare, over the games logged ball by ball.
+  // A game with a typed score had its ten frames too, but doesn't say which were open.
+  const logged = fullyLogged(games);
+  let frames = (games.length - logged.length) * 10;
   let opens = 0;
-  for (const { game } of games) {
+  for (const { game } of logged) {
     game.frames.forEach((fs, f) => {
       if (!frameDone(f, fs)) return;
       frames++;
@@ -133,6 +143,7 @@ function statsOf(sessions) {
   // Most common leaves after the first ball, with the spare lines tried on each.
   const leaveMap = new Map();
   for (const x of leaveShots) {
+    if (!seen(x)) continue;
     const k = x.shot.standing.join('-');
     const e = leaveMap.get(k) ?? {
       standing: x.shot.standing, count: 0, chances: 0, made: 0, split: isSplit(x.shot.standing), lines: new Map(), history: [],
@@ -189,7 +200,7 @@ function statsOf(sessions) {
   const pocketShots = first.filter((x) => x.shot.hit === 'pocket');
   const carryMap = new Map();
   for (const x of pocketShots) {
-    if (!x.shot.standing.length) continue;
+    if (!x.shot.standing.length || !seen(x)) continue;
     const k = x.shot.standing.join('-');
     const e = carryMap.get(k) ?? { pins: x.shot.standing, n: 0 };
     e.n++;
@@ -255,6 +266,8 @@ function statsOf(sessions) {
     average: avg(scores),
     high: scores.length ? Math.max(...scores) : null,
     firstBalls: first.length,
+    // First balls whose pins are known (not entered by count): what a split rate is out of.
+    firstSeen: first.filter(seen).length,
     strikes: strikes.length,
     firstBallAvg: avg(first.map((x) => x.knocked)),
     spareChances: spareChances.length,
@@ -268,6 +281,9 @@ function statsOf(sessions) {
     splits: splits.length,
     leaveCount: leaveShots.length,
     frames, opens,
+    // Games logged ball by ball, and their open frames a game (null when there are none).
+    logged: logged.length,
+    opensPerGame: logged.length ? opens / logged.length : null,
     leaves, combos, hits, carry, tags, feel,
     speedAvg, speedSD, speedFirst,
     speedCount: speeds.length,
@@ -350,7 +366,7 @@ const missOf = (tags) => (tags.includes(TAG.missedLeft) ? 'left' : tags.includes
 function spareTries(sessions, practice, pin, hand, line) {
   const out = [];
   for (const x of collectShots(sessions)) {
-    if (!x.fresh || !x.shot.standing.length || !x.next || keyPin(x.shot.standing, hand) !== pin) continue;
+    if (!x.fresh || !x.shot.standing.length || x.shot.unknown || !x.next || keyPin(x.shot.standing, hand) !== pin) continue;
     const from = x.shot.feet != null ? { feet: x.shot.feet, target: x.shot.target } : line;
     const aim = spareAim(x.shot.standing, from, hand);
     out.push({ date: x.session.date, offset: x.next.feet == null ? null : x.next.feet - aim.feet, made: !x.next.standing.length, miss: missOf(x.next.tags) });
@@ -446,7 +462,8 @@ export function seriesScores(stats) {
 }
 
 // Strikes, longest run of strikes, turkeys (each separate run of 3 or more), open frames and
-// splits picked up in one finished game.
+// splits picked up in one finished game. A game with a typed score counts the balls that were
+// logged, and its open frames are unknown (null): it can't be a clean game.
 export function gameMarks(game) {
   let strikes = 0;
   let run = 0;
@@ -463,19 +480,19 @@ export function gameMarks(game) {
         streak = Math.max(streak, run);
       } else {
         run = 0;
-        if (isSplit(shot.standing) && shots[i + 1]?.standing.length === 0) splitsMade++;
+        if (!shot.unknown && isSplit(shot.standing) && shots[i + 1]?.standing.length === 0) splitsMade++;
       }
     });
-    if (shots[0].standing.length > 0 && shots[1]?.standing.length !== 0) opens++;
+    if (shots.length && shots[0].standing.length > 0 && shots[1]?.standing.length !== 0) opens++;
   });
-  return { strikes, streak, turkeys, opens, splitsMade };
+  return { strikes, streak, turkeys, opens: game.typed == null ? opens : null, splitsMade };
 }
 
 // Each frame of the game, 1 to 10, over finished games: how often its first ball is a strike
 // and how often it's left open (no strike, no spare). Shows whether you start slow or fade late.
 export function frameMap(stats) {
   const rows = Array.from({ length: 10 }, (_, i) => ({ frame: i + 1, n: 0, strikes: 0, opens: 0 }));
-  for (const { game } of stats.games) {
+  for (const { game } of fullyLogged(stats.games)) {
     game.frames.forEach((shots, f) => {
       if (!shots.length) return;
       rows[f].n++;
@@ -510,27 +527,30 @@ export function frameTrend(rows) {
 export function personalBests(stats) {
   if (!stats.games.length) return null;
   const games = stats.games.map((g) => ({ ...g, score: g.game.score, ...gameMarks(g.game) }));
-  const best = (key, better = (a, b) => b > a) => games.reduce((a, b) => (better(a[key], b[key]) ? b : a));
+  const best = (key) => games.reduce((a, b) => (b[key] > a[key] ? b : a));
+  // Fewest open frames: only among the games that know theirs (null when none do).
+  const withOpens = games.filter((g) => g.opens != null);
   const sessions = sessionAverages(stats).filter((x) => x.games >= 2);
   const series = seriesScores(stats);
   return {
     high: best('score'),
     strikes: best('strikes'),
     streak: best('streak'),
-    fewestOpens: best('opens', (a, b) => b < a),
+    fewestOpens: withOpens.length ? withOpens.reduce((a, b) => (b.opens < a.opens ? b : a)) : null,
     session: sessions.length ? sessions.reduce((a, b) => (b.average > a.average ? b : a)) : null,
     series: series.length ? series.reduce((a, b) => (b.score > a.score ? b : a)) : null,
   };
 }
 
 // What missed spares cost: the average pins a game you'd have added by making every spare,
-// and by making only the single-pin ones. Null before any finished games.
+// and by making only the single-pin ones. Over the games logged ball by ball; null before any.
 // Kept with the stats it was worked out from: Overview and Spares both ask, and it scores every game twice.
 const lostOf = new WeakMap();
 export function sparePinsLost(stats) {
-  if (!stats.games.length) return null;
+  const games = fullyLogged(stats.games);
+  if (!games.length) return null;
   if (!lostOf.has(stats)) {
-    const lost = (opts) => avg(stats.games.map(({ game }) => scoreWithSpares(game.frames, opts) - game.score));
+    const lost = (opts) => avg(games.map(({ game }) => scoreWithSpares(game.frames, opts) - game.score));
     lostOf.set(stats, { all: lost(), singles: lost({ singlesOnly: true }) });
   }
   return lostOf.get(stats);
@@ -559,7 +579,7 @@ export function strikeChains(stats) {
   const afterStrike = { n: 0, strikes: 0 };
   const afterOther = { n: 0, strikes: 0 };
   const tenth = { n: 0, marks: 0 };
-  for (const { game } of stats.games) {
+  for (const { game } of fullyLogged(stats.games)) {
     let prev = null; // was the last first ball a strike?
     game.frames.forEach((shots, f) => {
       shots.forEach((shot, i) => {
@@ -616,6 +636,7 @@ export function lifetimeTotals(stats) {
   const series = seriesScores(stats);
   return {
     games: stats.games.length,
+    logged: stats.logged,
     sessions: new Set(stats.games.map((g) => g.session)).size,
     days: new Set(stats.games.map((g) => g.session.date)).size,
     firstDate: stats.games[0]?.session.date ?? null,

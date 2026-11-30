@@ -10,6 +10,7 @@ import * as home from './views/home.js';
 import * as session from './views/session.js';
 import * as game from './views/game.js';
 import * as summary from './views/summary.js';
+import * as score from './views/score.js';
 import * as stats from './views/stats.js';
 import * as settings from './views/settings.js';
 import * as help from './views/help.js';
@@ -51,6 +52,7 @@ const routes = [
   [/^#\/review\/(\w+)\/(\w+)$/, game.renderReview, 'bowl'],
   [/^#\/summary\/(\w+)\/(\w+)$/, summary.render, 'bowl'],
   [/^#\/move\/(\w+)\/(\w+)$/, session.renderMove, 'bowl'],
+  [/^#\/score(?:\/(\w+))?(?:\/(\w+))?$/, score.render, 'bowl'],
   [/^#\/stats$/, stats.render, 'stats'],
   [/^#\/settings$/, settings.render, 'settings'],
   [/^#\/help$/, help.render, 'help'],

@@ -1,18 +1,24 @@
 // Session setup form and session detail (games, how the session went, tips, feet moves,
 // your note on the lane). The form shows your lane notes as you type the center and lane.
 
-import { db, save, findSession, findGame, newGame, requestPersist, unstampGoals, sortSessions, moveGame } from '../storage.js';
+import { db, save, findSession, findGame, newGame, requestPersist, unstampGoals, sortSessions, moveGame, addSession } from '../storage.js';
 import { computeStats, seriesOf, sessionMoves, MOVE_MIN, spareAimFor } from '../stats.js';
 import { leagueStanding, LEAGUE_MIN_GAMES } from '../league.js';
 import { tips } from '../tips.js';
 import { infoButton } from '../terms.js';
 import { topbar, icon, tipsHTML, logChips } from '../ui.js';
-import { esc, uid, todayISO, fmtDate, go, toast, avg, fmtPct, plural } from '../util.js';
+import { esc, todayISO, fmtDate, go, toast, avg, fmtPct, plural } from '../util.js';
 import { showStatsFor } from './stats.js';
 import { showLanes, laneNoteRow } from './lanes.js';
 import { findNote, notesAt, noteSummary, laneWarning } from '../lanenotes.js';
 
 const OILS = ['Unknown', 'House shot', 'Sport / league pattern', 'Dry lanes', 'Oily lanes'];
+
+// Under the form's What to log choices: what the picked one asks for.
+const logHint = (level) => ({
+  score: 'Just each game\'s final score, typed when the game is over. It counts toward your average, high game and series. You can switch during the game.',
+  frames: 'Each ball by how many pins it knocked down (X, 9, /), one tap a ball. Your score, strikes and spares count; which pins you leave isn\'t recorded. You can switch during the game.',
+}[level] ?? 'Your score and spares always count. Feet and arrow carry over from ball to ball, so you only change them when you move. You can switch during the game.');
 
 function distinct(field) {
   const seen = new Set();
@@ -28,10 +34,7 @@ function distinct(field) {
 export function startSession(fields) {
   const league = db.settings.league.on && !!fields.league;
   db.settings.last = { center: fields.center, ball: fields.ball, oil: fields.oil, league };
-  const session = { id: uid(), ...fields, league, games: [newGame()] };
-  db.sessions.push(session);
-  sortSessions();
-  db.settings.sessionsSinceBackup = (db.settings.sessionsSinceBackup || 0) + 1;
+  const session = addSession({ ...fields, league }, [newGame()]);
   save();
   requestPersist();
   go(`#/game/${session.id}/${session.games[0].id}`);
@@ -68,8 +71,8 @@ export function renderForm(root, sid) {
       ${existing ? '' : `
       <div class="field">
         <label>What to log ${infoButton('log')}</label>
-        <div class="seg full" id="logLevel">${logChips(level)}</div>
-        <p class="hint">Your score and spares always count. Feet and arrow carry over from ball to ball, so you only change them when you move. You can switch during the game.</p>
+        <div class="seg full log-chips" id="logLevel" role="group" aria-label="What to log">${logChips(level)}</div>
+        <p class="hint" id="logHint">${logHint(level)}</p>
       </div>`}
       </div>
       <details class="card more" id="sessionMore"${existing ? ' open' : ''}>
@@ -118,6 +121,7 @@ export function renderForm(root, sid) {
     if (!btn) return;
     level = btn.dataset.log;
     e.currentTarget.innerHTML = logChips(level);
+    root.querySelector('#logHint').textContent = logHint(level);
   });
 
   root.querySelector('#sessionForm').addEventListener('submit', (e) => {
@@ -311,7 +315,7 @@ export function renderDetail(root, sid) {
         <div class="tile"><div class="tv">${series ?? '–'}</div><div class="tl">Series</div></div>
         <div class="tile"><div class="tv">${fmtPct(st.strikes, st.firstBalls)}</div><div class="tl">Strikes</div></div>
         <div class="tile"><div class="tv">${fmtPct(st.sparesMade, st.spareChances)}</div><div class="tl">Spares made</div></div>
-        <div class="tile"><div class="tv">${st.games.length ? (st.opens / st.games.length).toFixed(1) : '–'}</div><div class="tl">Open frames a game</div></div>
+        <div class="tile"><div class="tv">${st.opensPerGame == null ? '–' : st.opensPerGame.toFixed(1)}</div><div class="tl">Open frames a game</div></div>
         <div class="tile"><div class="tv">${st.firstBallAvg === null ? '–' : st.firstBallAvg.toFixed(1)}</div><div class="tl">1st-ball pins</div></div>
       </div>
       ${leagueLine(s, series)}
@@ -325,13 +329,14 @@ export function renderDetail(root, sid) {
         ${s.games.map((g, i) => `
           <li>
             <a href="${g.done ? `#/summary/${s.id}/${g.id}` : `#/game/${s.id}/${g.id}`}">
-              <span class="li-main"><span class="li-title">Game ${i + 1}</span>${g.done ? '' : '<span class="li-sub">In progress</span>'}</span>
+              <span class="li-main"><span class="li-title">Game ${i + 1}</span>${g.done ? (g.typed != null ? '<span class="li-sub">Score typed in</span>' : '') : '<span class="li-sub">In progress</span>'}</span>
               <span class="score${g.done ? '' : ' live'}">${g.score}</span>
               <span class="chev">${icon('chevR', 18)}</span>
             </a>
           </li>`).join('')}
       </ul>
       <button class="btn primary block big" data-act="newgame">${icon('plus')} Bowl another game</button>
+      <a class="btn block" href="#/score/${s.id}" id="addScore">${icon('edit', 20)} Add a score</a>
       <button class="btn danger block" data-act="delete">${icon('trash', 20)} Delete this session</button>
     </div>`;
 

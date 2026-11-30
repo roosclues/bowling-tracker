@@ -13,7 +13,7 @@ export const GOAL_TYPES = [
   { key: 'spares', label: 'Spares made', get: (s) => pct(s.sparesMade, s.spareChances), round: (v) => v, fmt: (v) => `${v}%`, up: true, start: 50, step: 5, max: 100 },
   { key: 'single', label: '1-pin spares', get: (s) => pct(s.singleMade, s.singleChances), round: (v) => v, fmt: (v) => `${v}%`, up: true, start: 80, step: 5, max: 100 },
   { key: 'strikes', label: 'Strikes', get: (s) => pct(s.strikes, s.firstBalls), round: (v) => v, fmt: (v) => `${v}%`, up: true, start: 25, step: 5, max: 100 },
-  { key: 'opens', label: 'Open frames a game', get: (s) => s.opens / s.games.length, round: tenths, fmt: (v) => String(v), up: false, start: 3, step: 0.5, max: 10 },
+  { key: 'opens', label: 'Open frames a game', get: (s) => s.opensPerGame, round: tenths, fmt: (v) => String(v), up: false, start: 3, step: 0.5, max: 10 },
   { key: 'firstBall', label: '1st-ball pins', get: (s) => s.firstBallAvg, round: tenths, fmt: (v) => v.toFixed(1), up: true, start: 8, step: 0.5, max: 10 },
 ];
 
@@ -46,8 +46,12 @@ export function goalText(goal) {
 }
 
 // The goals that finishing `game` took from not met to met. A goal you were already beating
-// before this game isn't credited to it.
+// before this game isn't credited to it. A game finished with a typed score is credited with
+// the average goal only: the other goals can move when it pushes an older game out of the
+// window, but that isn't its doing.
 export function goalsCrossed(sessions, goals, game) {
   const before = goalStatus(sessions, goals, game);
-  return goalStatus(sessions, goals).filter((s, i) => s.met && !before[i].met).map((s) => s.goal);
+  return goalStatus(sessions, goals)
+    .filter((s, i) => s.met && !before[i].met && (game.typed == null || s.type.key === 'average'))
+    .map((s) => s.goal);
 }

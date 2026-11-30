@@ -68,7 +68,7 @@ function scoreboard(ctx, frames) {
       if (i < 0 || i >= shots.length) continue;
       const cx = bx + w / 4;
       text(ctx, m[i], cx, top + 92, { size: 34, weight: 700, color: m[i] === 'X' || m[i] === '/' ? C.accent : C.ink, align: 'center' });
-      if (isFreshRack(shots, i) && isSplit(shots[i].standing)) {
+      if (isFreshRack(shots, i) && !shots[i].unknown && isSplit(shots[i].standing)) {
         // Splits get a circle, as on a paper scoresheet.
         ctx.save();
         ctx.strokeStyle = C.split;

@@ -48,7 +48,8 @@ export function aimHTML(aim, { label = aim.learned ? 'Your spare aim' : 'Spare a
     info ? infoButton('spareAim') : ''}${use ? '<button type="button" class="link" data-act="aim">Use</button>' : ''}</p>`;
 }
 
-// The "What to log" chips, with `current` (a LOG_LEVELS key) picked.
+// The "What to log" chips, with `current` (a LOG_LEVELS key) picked. They go in a
+// `.seg.full.log-chips` box, which lays the four out two by two.
 export function logChips(current) {
   return LOG_LEVELS.map((l) => `<button type="button" class="chip${current === l.key ? ' on' : ''}" data-log="${l.key}" aria-pressed="${current === l.key}">${l.label}</button>`).join('');
 }

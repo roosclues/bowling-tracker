@@ -1,8 +1,9 @@
 // Checks and repairs a stored or restored database so the screens can trust its shape.
 // Anything untrustworthy (bad ids, out-of-range numbers, impossible pins) is dropped or
-// recomputed here instead of reaching the UI. Scores and "done" are always recomputed.
+// recomputed here instead of reaching the UI. Scores and "done" are always recomputed from the
+// balls; only a final score typed in for a game without all its balls is kept as it is.
 
-import { frameDone, pinsBefore, scoreGame, gameDone, ALL_PINS } from './scoring.js';
+import { frameDone, pinsBefore, scoreGame, gameDone, maxScore, leaveUnknown, ALL_PINS } from './scoring.js';
 import { LEAGUE_DEFAULTS } from './league.js';
 import { GOAL_TYPES } from './goals.js';
 import { HITS, LOG_LEVELS, LANE_TAGS } from './terms.js';
@@ -27,14 +28,19 @@ function freshId(id, seen) {
   return out;
 }
 
-function normShot(raw, before) {
+// `fromUnknown`: the pins it was thrown at are stand-ins (the ball before it was entered by
+// its count), so what it left is unknown too. Otherwise `unknown` is kept only where it means
+// something: some pins down, some left. A strike, a spare and "all still up" are known exactly.
+function normShot(raw, before, fromUnknown = false) {
   const r = isObj(raw) ? raw : {};
   const allowed = new Set(before);
   const standing = [...new Set(Array.isArray(r.standing) ? r.standing : [])]
     .filter((p) => allowed.has(p))
     .sort((a, b) => a - b);
+  const unknown = standing.length > 0 && (fromUnknown || (r.unknown === true && standing.length < before.length));
   return {
     standing,
+    ...(unknown ? { unknown: true } : {}),
     feet: int(r.feet, 1, 39),
     target: int(r.target, 1, 39),
     breakpoint: int(r.breakpoint, 1, 39),
@@ -52,7 +58,7 @@ function normFrames(raw) {
     const shots = frames[f];
     for (const rawShot of Array.isArray(src[f]) ? src[f] : []) {
       if (frameDone(f, shots)) break;
-      shots.push(normShot(rawShot, pinsBefore(shots, shots.length)));
+      shots.push(normShot(rawShot, pinsBefore(shots, shots.length), leaveUnknown(shots, shots.length)));
     }
     // Balls in later frames are impossible until this frame is finished.
     if (!frameDone(f, shots)) break;
@@ -60,10 +66,19 @@ function normFrames(raw) {
   return frames;
 }
 
+// A game is finished when its ten frames are, or when its final score was typed in (`typed`)
+// because not every ball was logged. A typed score on a complete game isn't needed, and one
+// below what the logged frames already add up to, or above what they still allow, is
+// impossible: those are dropped.
 function normGame(raw, seen) {
   const r = isObj(raw) ? raw : {};
   const frames = normFrames(r.frames);
-  return { id: freshId(r.id, seen), frames, done: gameDone(frames), score: scoreGame(frames).total };
+  const complete = gameDone(frames);
+  const logged = scoreGame(frames).total;
+  const typed = complete ? null : int(r.typed, logged, maxScore(frames));
+  const game = { id: freshId(r.id, seen), frames, done: complete || typed != null, score: typed ?? logged };
+  if (typed != null) game.typed = typed;
+  return game;
 }
 
 function normSession(raw, seen) {

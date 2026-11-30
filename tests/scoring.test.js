@@ -1,9 +1,9 @@
-import { scoreGame, nextShot, gameDone, marks, isSplit, frameDone, repairFrame } from '../js/scoring.js';
+import { scoreGame, nextShot, gameDone, marks, isSplit, frameDone, repairFrame, maxScore, pinsBefore, countShot, leaveUnknown } from '../js/scoring.js';
 import { normalizeDB, compactJSON } from '../js/normalize.js';
 import {
   computeStats, progress, personalBests, sessionAverages, seriesScores, seriesOf, scoreWithSpares,
   sessionMoves, spareAimFor, monthlyStats, lifetimeTotals, scoreSpread, finishedGames, sparePinsLost,
-  scoreSwing, rollingAverage, strikeChains, frameMap, frameTrend, dataChanged, stopCaching,
+  scoreSwing, rollingAverage, strikeChains, frameMap, frameTrend, dataChanged, stopCaching, gameMarks,
 } from '../js/stats.js';
 import { leagueStanding, LEAGUE_DEFAULTS } from '../js/league.js';
 import { goalStatus, goalsCrossed, goalText } from '../js/goals.js';
@@ -14,7 +14,7 @@ import { milestones, milestonesForGame, nextMilestones, milestoneProgress } from
 import { carryNote } from '../js/terms.js';
 import { spareAim, keyPin, adjustAim, aimText } from '../js/spares.js';
 import { findNote, saveNote, notesAt, laneWarning } from '../js/lanenotes.js';
-import { leaveRead, ballRead, gameRead, coachContext, answer, brief, questions } from '../js/coach.js';
+import { leaveRead, ballRead, gameRead, coachContext, answer, brief, questions, recap } from '../js/coach.js';
 import { plural } from '../js/util.js';
 
 // Build frames from a list of pin counts, e.g. [10, 7, 3, ...].
@@ -737,6 +737,224 @@ test('saved data leaves out empty ball details and reads back the same', () => {
   eq(small.length < JSON.stringify(db).length * 0.7, true);
   // Only a ball's details are left out: an empty session note and a practice try's null feet stay.
   eq(small.includes('"notes":""') && small.includes('"miss":null') && small.includes('"feet":20') && small.includes('"note":"ok"'), true);
+});
+
+// ---------- A final score typed in (Add a score) ----------
+
+// A session on `date` whose games are final scores typed in, with no balls logged.
+function typedSession(date, ...scores) {
+  return normalizeDB({
+    sessions: [{ id: `t${date.replace(/-/g, '')}`, date, games: scores.map((typed, i) => ({ id: `t${i}`, frames: [], typed })) }],
+  }).sessions[0];
+}
+const normOne = (g) => normalizeDB({ sessions: [{ id: 'a', date: '2026-11-01', games: [{ id: 'g', ...g }] }] }).sessions[0].games[0];
+
+test('a typed score finishes a game with no balls, or only some', () => {
+  const [g] = typedSession('2026-11-01', 187).games;
+  eq([g.done, g.score, g.typed, g.frames.length], [true, 187, 187, 10]);
+  // Three strikes logged, then the score typed: the balls stay.
+  const some = normOne({ frames: game([10, 10, 10]), typed: 200 });
+  eq([some.done, some.score, some.frames.slice(0, 4).map((f) => f.length)], [true, 200, [1, 1, 1, 0]]);
+});
+
+test('a typed score that cannot be right is dropped', () => {
+  for (const typed of [301, -1, 187.5, '187', null]) {
+    const g = normOne({ frames: [], typed });
+    eq([g.done, g.score, 'typed' in g], [false, 0, false]);
+  }
+  // Below what the logged frames already add up to (X X X scores 30 in frame 1).
+  eq([normOne({ frames: game([10, 10, 10]), typed: 29 }).done, normOne({ frames: game([10, 10, 10]), typed: 30 }).done], [false, true]);
+  // Every ball is there: the score comes from the balls.
+  const full = normOne({ frames: game(Array(12).fill(10)), typed: 250 });
+  eq([full.score, 'typed' in full], [300, false]);
+});
+
+test('a typed score is saved and read back; other games carry no typed key', () => {
+  const db = normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'a', frames: game(OPEN_90) }, { id: 'b', frames: [], typed: 187 }] }] });
+  const small = compactJSON(db);
+  eq(normalizeDB(JSON.parse(small)), db);
+  eq(small.split('"typed"').length - 1, 1);
+});
+
+test('typed games count for scores, not for what needs every frame', () => {
+  // Two logged games (90 with 10 open frames, 190 with none) and a typed 201.
+  const st = computeStats([session('2026-11-01', OPEN_90, SPARES_190), typedSession('2026-11-02', 201)]);
+  eq([st.games.length, st.high, Math.round(st.average), st.logged, st.opens, st.opensPerGame, st.frames], [3, 201, 160, 2, 10, 5, 30]);
+  eq(personalBests(st).fewestOpens.opens, 0);
+  // A typed game is never the fewest-opens game, and missed spares cost the same with or without it.
+  eq(personalBests(computeStats([typedSession('2026-11-01', 250), session('2026-11-02', OPEN_90)])).fewestOpens.opens, 10);
+  eq(sparePinsLost(computeStats([...mixSessions, typedSession('2026-11-03', 50)])), sparePinsLost(computeStats(mixSessions)));
+});
+
+test('stats for games with typed scores only', () => {
+  const st = computeStats([typedSession('2026-11-01', 150, 201, 187)]);
+  eq([st.games.length, st.high, st.firstBalls, st.firstBallAvg, st.logged, st.opensPerGame, st.frames], [3, 201, 0, null, 0, null, 30]);
+  eq(sparePinsLost(st), null);
+  const b = personalBests(st);
+  eq([b.high.score, b.strikes.strikes, b.streak.streak, b.fewestOpens, b.series.score], [201, 0, 0, null, 538]);
+  eq(frameMap(st).map((r) => r.n), Array(10).fill(0));
+  eq(strikeChains(st).tenth.n, 0);
+  const t = lifetimeTotals(st);
+  eq([t.games, t.logged, t.frames, t.pins, t.cleanGames, t.turkeys, t.over200, t.highSeries], [3, 0, 30, 538, 0, 0, 1, 538]);
+  eq(tips(st, 'R'), []);
+});
+
+test('balls logged before the score was typed still count as balls', () => {
+  // Two strikes and a 7, then the score typed.
+  const s = normalizeDB({ sessions: [{ id: 'a', date: '2026-11-01', games: [{ id: 'g', frames: game([10, 10, 7]), typed: 180 }] }] }).sessions[0];
+  const st = computeStats([s]);
+  eq([st.firstBalls, st.strikes, st.spareChances, st.opens, st.logged, st.opensPerGame], [3, 2, 0, 0, 0, null]);
+  const m = gameMarks(s.games[0]);
+  eq([m.strikes, m.streak, m.opens], [2, 2, null]);
+  // Frame by frame is for whole games only.
+  eq(frameMap(st)[0].n, 0);
+});
+
+test('a typed game reaches score milestones, never a clean game', () => {
+  const list = milestones([typedSession('2026-11-01', 201)]);
+  const at = (key) => list.find((m) => m.key === key).done?.gid ?? null;
+  eq([at('games1'), at('high200'), at('clean1'), at('streak2')], ['t0', 't0', null, null]);
+  eq(milestonesForGame(list, 't0').map((m) => m.label), ['First game', 'First 200 game']);
+});
+
+test('goals: open frames need logged games; a typed game is credited with the average goal only', () => {
+  const [opens, average] = goalStatus([typedSession('2026-11-01', 150, 160, 170)], [{ key: 'opens', target: 3 }, { key: 'average', target: 150 }]);
+  eq([opens.value, opens.met, average.value, average.met], [null, false, 160, true]);
+  // An open 90, then nine games of spares. A typed 200 pushes the 90 out of the last 10 games:
+  // spares go from 90% to 100% and the average from 180 to 191, but only the average is its doing.
+  const logged = session('2026-11-01', OPEN_90, ...Array(9).fill(SPARES_190));
+  const typed = typedSession('2026-11-02', 200);
+  const goals = [{ key: 'spares', target: 95 }, { key: 'average', target: 185 }];
+  eq(goalStatus([logged, typed], goals, typed.games[0]).map((s) => [s.value, s.met]), [[90, false], [180, false]]);
+  eq(goalStatus([logged, typed], goals).map((s) => [s.value, s.met]), [[100, true], [191, true]]);
+  eq(goalsCrossed([logged, typed], goals, typed.games[0]).map((g) => g.key), ['average']);
+});
+
+test('the coach says nothing about balls it never saw', () => {
+  const day = typedSession('2026-11-03', 150, 160);
+  const db = normalizeDB({ sessions: [] });
+  db.sessions = [session('2026-11-01', OPEN_90, OPEN_90), day];
+  const said = recap(db, day).map((i) => i.text).join(' ');
+  eq([said.includes('2 games, average 155 (your usual: 90).'), /Strikes \d+%/.test(said), said.includes('No open frames')], [true, false, false]);
+  // A day logged ball by ball still gets both.
+  const clean = session('2026-11-04', SPARES_190);
+  db.sessions = [db.sessions[0], clean];
+  const logged = recap(db, clean).map((i) => i.text).join(' ');
+  eq([logged.includes('Strikes 0% (usually 0%), spares 10 of 10'), logged.includes('No open frames.')], [true, true]);
+  // Typed scores only: "Am I improving?" compares averages, and finding a line is still on offer.
+  db.sessions = [typedSession('2026-11-01', 150, 160), typedSession('2026-11-02', 170, 180)];
+  const improving = answer('improving', db, coachContext(db))[0].text;
+  eq(improving, 'Your last 2 games average 175, against 155 in your first 2.');
+  eq(questions(db, coachContext(db)).map((q) => q.key), ['speed', 'improving', 'workon', 'findline', 'arrows']);
+  eq(brief(db, '')[0].title, 'Welcome! Let\'s find your line');
+});
+
+test('the most a game can still end on', () => {
+  eq(maxScore(game([])), 300);
+  eq(maxScore(game(Array(12).fill(10))), 300);
+  // X X 9: the spare, then strikes to the end.
+  eq(maxScore(game([10, 10, 9])), 279);
+  // Nine open frames of nothing leave only the 10th: three strikes.
+  eq(maxScore(game(Array(18).fill(0))), 30);
+  eq(maxScore(game(OPEN_90)), 90);
+});
+
+test('a typed score above what the balls still allow is dropped', () => {
+  const nineGutters = game(Array(18).fill(0));
+  eq([normOne({ frames: nineGutters, typed: 31 }).done, normOne({ frames: nineGutters, typed: 30 }).done], [false, true]);
+});
+
+test('fixing a ball drops a later one whose rack changed', () => {
+  const b = (...standing) => ({ standing });
+  const fix = (was, now) => repairFrame(9, now, was).shots.length;
+  // 10th: X 7 / with the 7 made a strike. The "/" was thrown at 3 pins, not ten: asked again.
+  eq(fix([b(), b(1, 2, 3), b()], [b(), b(), b()]), 2);
+  // X X X with the 2nd made a 9: the 3rd was thrown at ten pins, not one.
+  eq(fix([b(), b(), b()], [b(), b(10), b()]), 2);
+  // The same kind of rack: kept. X 7 / with the 7 made an 8; X X X with the 3rd made a 9.
+  eq(fix([b(), b(1, 2, 3), b()], [b(), b(1, 2), b()]), 3);
+  eq(fix([b(), b(), b()], [b(), b(), b(10)]), 3);
+  // Without the frame as it was (a ball the fix asked for), only the pins are checked.
+  eq(repairFrame(9, [b(), b(), b()]).shots.length, 3);
+});
+
+test('Score only is a What to log choice that restore keeps', () => {
+  eq(normalizeDB({ sessions: [], settings: { log: 'score' } }).settings.log, 'score');
+  eq(normalizeDB({ sessions: [], settings: { log: 'scores' } }).settings.log, 'line');
+});
+
+// ---------- A ball entered by its count (Frame scores, "Not sure which pins?") ----------
+
+// Frames from pin counts like game(), but every ball entered by its count.
+function countGame(rolls) {
+  const frames = Array.from({ length: 10 }, () => []);
+  for (const down of rolls) {
+    const pos = nextShot(frames);
+    const shots = frames[pos.frame];
+    shots.push(countShot(pinsBefore(shots, pos.shot), down, leaveUnknown(shots, pos.shot)));
+  }
+  return frames;
+}
+const TEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+test('a ball by its count holds stand-in pins, marked unknown only where they are', () => {
+  eq(countShot(TEN, 10), { standing: [] });
+  eq(countShot(TEN, 7), { standing: [1, 2, 3], unknown: true });
+  eq(countShot(TEN, 0), { standing: TEN }); // touched nothing: all ten are known
+  eq(countShot([7, 10], 1), { standing: [7], unknown: true });
+  eq(countShot([7, 10], 2), { standing: [] });
+  // Thrown at pins nobody saw: whatever stays up is unknown, even all of them.
+  eq(countShot([1, 2, 3], 2, true), { standing: [1], unknown: true });
+  eq(countShot([1, 2, 3], 0, true), { standing: [1, 2, 3], unknown: true });
+  eq(countShot([1, 2, 3], 3, true), { standing: [] });
+});
+
+test('a game by counts scores and marks like the same game by pins', () => {
+  // X, 7/, 9-, -/, 8 1, X, X, 6 2, 7/, X 9 /
+  const rolls = [10, 7, 3, 9, 0, 0, 10, 8, 1, 10, 10, 6, 2, 7, 3, 10, 9, 1];
+  const byCount = countGame(rolls);
+  eq([scoreGame(byCount).total, gameDone(byCount), maxScore(byCount)], [scoreGame(game(rolls)).total, true, scoreGame(game(rolls)).total]);
+  eq(byCount.map(marks), game(rolls).map(marks));
+});
+
+test('restore keeps unknown where it means something', () => {
+  const g = normOne({ frames: countGame([7, 2, 10, 9, 1]) });
+  eq(g.frames.slice(0, 3).map((f) => f.map((s) => [s.standing.length, !!s.unknown])), [[[3, true], [1, true]], [[0, false]], [[1, true], [0, false]]]);
+  // Saved and read back the same; a ball by pins carries no unknown key.
+  const db = normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'a', frames: countGame([7, 2, 10]) }, { id: 'b', frames: game([7, 2, 10]) }] }] });
+  eq(normalizeDB(JSON.parse(compactJSON(db))), db);
+  eq(compactJSON(db).split('"unknown"').length - 1, 2);
+  // "All still up" is known; a ball after an unknown leave is unknown whatever the file says.
+  const odd = normOne({ frames: [[{ standing: TEN, unknown: true }, { standing: [] }], [{ standing: [1, 2, 3], unknown: true }, { standing: [1] }]] });
+  eq(odd.frames.slice(0, 2).map((f) => f.map((s) => !!s.unknown)), [[false, false], [true, true]]);
+});
+
+test('balls by count count for strikes and spares, not for which pins you leave', () => {
+  // 9/, 8 1, 7/, then strikes: a single pin made, two pins missed, three pins made.
+  const rolls = [9, 1, 8, 1, 7, 3, ...Array(9).fill(10)];
+  const of = (frames) => computeStats([normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'g', frames }] }] }).sessions[0]]);
+  const st = of(countGame(rolls));
+  eq([st.firstBalls, st.strikes, st.spareChances, st.sparesMade, st.singleChances, st.singleMade, st.opens, st.opensPerGame], [12, 9, 3, 2, 1, 1, 1, 1]);
+  eq([st.leaves.length, st.leaveCount, st.splits, st.multiChances, st.splitChances, st.firstSeen, st.high], [0, 3, 0, 0, 0, 9, scoreGame(game(rolls)).total]);
+  // The same game by pins knows its leaves.
+  const pins = of(game(rolls));
+  eq([pins.leaves.length, pins.multiChances + pins.splitChances, pins.firstSeen, pins.high], [3, 2, 12, st.high]);
+  const m = gameMarks({ frames: countGame(rolls) });
+  eq([m.strikes, m.opens, m.splitsMade], [9, 1, 0]);
+});
+
+test('the coach reads nothing into a leave it never saw', () => {
+  eq(ballRead({ standing: [2], tags: [] }, 'R'), 'light');
+  eq(ballRead({ standing: [2], unknown: true, tags: [] }, 'R'), null);
+  eq(ballRead({ standing: [], tags: [] }, 'R'), 'strike');
+});
+
+test('fixing a ball by count keeps the next one while it still fits', () => {
+  const second = { standing: [1], unknown: true };
+  const was = [countShot(TEN, 7), second];
+  eq(repairFrame(0, [countShot(TEN, 8), second], was).shots.length, 2); // 8 then 1 more: still fits
+  eq(repairFrame(0, [countShot(TEN, 10), second], was).shots.length, 1); // a strike after all
+  eq(repairFrame(0, [{ standing: [4, 7, 10] }, second], was).shots.length, 1); // the pins are known now: asked again
 });
 
 const failed = results.filter((r) => !r.ok);

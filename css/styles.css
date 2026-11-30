@@ -236,6 +236,14 @@ button.tb-action { border: 0; padding: 0; font: inherit; cursor: pointer; }
 /* Side-by-side choices share the row by the length of their words, so each stays on one line. */
 .seg.full { gap: 6px; }
 .seg.full .chip { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; font-size: var(--fs-sm); white-space: nowrap; }
+/* What to log has five choices: rows of two, so every label stays whole on a narrow phone; the
+   last one, on its own, takes the whole row. */
+.seg.full.log-chips { display: grid; grid-template-columns: 1fr 1fr; }
+.seg.full.log-chips .chip:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* A ball by its count: the strike or spare key across the top, then the pin counts. */
+.count-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 4px 0 6px; }
+.count-pad .chip { min-height: 48px; padding: 8px 0; font-size: var(--fs-md); font-weight: 700; font-variant-numeric: tabular-nums; }
+.count-pad .chip.wide { grid-column: 1 / -1; }
 .chip {
   min-height: 42px; padding: 8px 14px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface-2); color: var(--ink);
@@ -268,6 +276,7 @@ textarea { resize: vertical; }
 .about-row strong { font-variant-numeric: tabular-nums; }
 .switch-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .switch-row:first-of-type { border-top: 0; }
+.switch-row[hidden] { display: none; }
 .switch-row > span { flex: 1; }
 .sw-label { display: block; font-weight: 650; font-size: var(--fs-body); }
 .switch-row .hint { display: block; margin: 2px 0 0; }
@@ -351,7 +360,10 @@ textarea { resize: vertical; }
 .tip p { margin: 4px 0 0; font-size: var(--fs-body); color: var(--ink-2); }
 .empty { text-align: center; padding: 30px 0; color: var(--ink-2); }
 .actions-row { display: flex; gap: 10px; margin: 14px 0; }
-.hero .actions-row { margin: 10px 0; }
+/* Home's row can hold three (Spare practice, Add a score, Set a goal): the last one wraps.
+   A little tighter, so the first two still share a line on a 360px phone. */
+.hero .actions-row { margin: 10px 0; flex-wrap: wrap; gap: 8px; }
+.hero .actions-row .btn { padding-left: 8px; padding-right: 8px; gap: 6px; }
 /* Two buttons share the row by the length of their words, so neither label breaks. */
 .actions-row .btn { flex: 1 1 auto; padding-left: 12px; padding-right: 12px; white-space: nowrap; }
 
@@ -409,7 +421,9 @@ textarea { resize: vertical; }
   background: transparent; color: var(--sb-ink); font: 800 0.8rem/21px var(--font); text-align: center;
 }
 .tenth .box { max-width: none; }
-button.box { cursor: pointer; }
+/* A ball's box is small: the touch area reaches up over the frame number and down over the total. */
+button.box { cursor: pointer; position: relative; }
+button.box::after { content: ""; position: absolute; inset: -16px 0 -25px; }
 .box.split { color: #ff8a8a; text-decoration: underline; text-underline-offset: 2px; }
 .box.sel { background: var(--accent); color: var(--accent-ink); }
 .ftotal { font-weight: 800; font-size: 0.88rem; height: 25px; line-height: 25px; font-variant-numeric: tabular-nums; }

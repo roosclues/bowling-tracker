@@ -22,8 +22,8 @@ function soFarCard(t) {
       <ul class="kv">
         ${kvRow('Bowling since', since, { sub: `${plural(t.sessions, 'session')} · ${plural(t.days, 'day')} bowled`, text: true })}
         ${kvRow('Frames bowled', t.frames.toLocaleString())}
-        ${kvRow('Splits picked up', t.splitsMade)}
-        ${kvRow(`Clean games ${infoButton('clean')}`, t.cleanGames, { sub: 'no open frames' })}
+        ${t.logged ? kvRow('Splits picked up', t.splitsMade) : ''}
+        ${t.logged ? kvRow(`Clean games ${infoButton('clean')}`, t.cleanGames, { sub: 'no open frames' }) : ''}
         ${center ? kvRow('Centers', t.centers.length, { sub: `most at ${esc(center.name)} · ${plural(center.games, 'game')}` }) : ''}
         ${ball ? kvRow('Favorite ball', esc(ball.name), { sub: plural(ball.games, 'game'), text: true }) : ''}
       </ul>
@@ -72,13 +72,15 @@ function milestonesCard() {
 
 function lifetimeBody(st) {
   const t = lifetimeTotals(st);
+  // With only typed scores there are no balls to count: a dash, not a 0.
+  const balls = (n) => (st.firstBalls ? n.toLocaleString() : '–');
   return `
     <div class="tiles">
       ${tile(t.games.toLocaleString(), 'Games')}
       ${tile(t.pins.toLocaleString(), 'Total pins')}
-      ${tile(t.strikes.toLocaleString(), 'Strikes')}
-      ${tile(t.sparesMade.toLocaleString(), 'Spares made')}
-      ${tile(t.turkeys, `Turkeys ${infoButton('turkey')}`)}
+      ${tile(balls(t.strikes), 'Strikes')}
+      ${tile(balls(t.sparesMade), 'Spares made')}
+      ${tile(balls(t.turkeys), `Turkeys ${infoButton('turkey')}`)}
       ${tile(t.over200, '200+ games')}
     </div>
     ${soFarCard(t)}

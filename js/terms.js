@@ -23,9 +23,12 @@ export const TAG = {
 };
 export const TAGS = Object.values(TAG);
 
-// What the game screen asks for on each ball (Settings, the session form and the game
-// screen). Feet & arrow is the default.
+// What the game screen asks for (Settings, the session form and the game screen): with Score
+// only just the game's final score, with Frame scores each ball's pin count, and from Pins only
+// up which pins were left, and more. Feet & arrow is the default.
 export const LOG_LEVELS = [
+  { key: 'score', label: 'Score only' },
+  { key: 'frames', label: 'Frame scores' },
   { key: 'pins', label: 'Pins only' },
   { key: 'line', label: 'Feet & arrow' },
   { key: 'all', label: 'Everything' },
@@ -118,7 +121,7 @@ export const GLOSSARY = {
   },
   log: {
     title: 'What to log',
-    text: 'Pins only: just the pins left standing. Quickest, for busy league nights. Your score and spare stats still count; line stats only use balls with a line recorded.\n\nFeet & arrow: the pins, plus the board your feet started on and the arrow the ball rolled over. They carry over from your last ball, so you only change them when you move.\n\nEverything: also the breakpoint, pin hit, ball speed and how it felt, for the stats that use them.\n\nAnything you skip can be filled in from the game summary afterwards.',
+    text: 'Score only: no balls, just each game\'s final score when it\'s over. It counts toward your average, high game and series; strikes and spares aren\'t counted.\n\nFrame scores: each ball by how many pins it knocked down (X, 9, /), one tap a ball. Your score, strikes, spares and open frames all count; which pins you leave, and splits, aren\'t known for those balls. On the other choices, "Not sure which pins?" under the pins does the same for one ball.\n\nPins only: just the pins left standing. Quickest, for busy league nights. Your score and spare stats still count; line stats only use balls with a line recorded.\n\nFeet & arrow: the pins, plus the board your feet started on and the arrow the ball rolled over. They carry over from your last ball, so you only change them when you move.\n\nEverything: also the breakpoint, pin hit, ball speed and how it felt, for the stats that use them.\n\nAnything you skip can be filled in from the game summary afterwards.',
   },
   followMiss: {
     title: 'Move your feet the way you missed',

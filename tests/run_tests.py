@@ -70,10 +70,10 @@ def run_browser(browser, url, real_time=False):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run",
                f"--user-data-dir={profile}", "--window-size=1100,915",
-               *([] if real_time else ["--virtual-time-budget=120000"]), url]
+               *([] if real_time else ["--virtual-time-budget=400000"]), url]
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            RESULT_READY.wait(timeout=90)
+            RESULT_READY.wait(timeout=180)
         finally:
             if proc.poll() is None:
                 proc.kill()

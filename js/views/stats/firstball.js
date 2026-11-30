@@ -8,7 +8,7 @@ import { miniPins } from '../../pins.js';
 import { HITS, infoButton, carryNote } from '../../terms.js';
 import { kvRow } from '../../ui.js';
 import { fmtPct, pct, plural, fmtSpeed, SPEED_UNITS } from '../../util.js';
-import { hitCount, table, tile } from './parts.js';
+import { hitCount, table, tile, NO_BALLS } from './parts.js';
 
 const MIN_COMBO = 3;
 const MIN_CARRY = 5; // pocket hits before the carry card shows its numbers
@@ -98,12 +98,12 @@ function carryCard(st, hand) {
     </section>`;
 }
 
-const FRAMES_FROM = 5; // finished games before Frame by frame shows
+const FRAMES_FROM = 5; // games logged ball by ball before Frame by frame shows
 
 // Strike % and open % for each frame of the game. With enough games (frameTrend), frames well
 // above or below your usual are colored, and one line says if you start slow or fade late.
 function frameMapCard(st) {
-  if (st.games.length < FRAMES_FROM) return '';
+  if (st.logged < FRAMES_FROM) return '';
   const rows = frameMap(st);
   const read = frameTrend(rows);
   const cells = (k) => rows.map((r, i) => `<td class="num${read?.[k][i] ? ` ${read[k][i]}` : ''}">${pct(r[k], r.n)}</td>`).join('');
@@ -113,7 +113,7 @@ function frameMapCard(st) {
   const colored = read && [...read.strikes, ...read.opens].some(Boolean);
   return `
     <section class="card" id="frameMap">
-      <div class="card-h"><h3>Frame by frame</h3><small>${plural(st.games.length, 'game')}</small></div>
+      <div class="card-h"><h3>Frame by frame</h3><small>${plural(st.logged, 'game')}</small></div>
       ${table(`
         <thead><tr><th>Frame</th>${rows.map((r) => `<th class="num">${r.frame}</th>`).join('')}</tr></thead>
         <tbody>
@@ -128,7 +128,7 @@ function frameMapCard(st) {
 
 // Strikes after strikes (doubles) against strikes after anything else, and the 10th frame.
 function chainsCard(st) {
-  if (st.games.length < 3) return '';
+  if (st.logged < 3) return '';
   const { afterStrike: a, afterOther: o, tenth: t } = strikeChains(st);
   const rate = (x) => pct(x.strikes, x.n);
   const gap = a.n >= 5 && o.n >= 5 ? rate(a) - rate(o) : 0;
@@ -185,11 +185,13 @@ function speedCard(st) {
 }
 
 export function body({ st }) {
+  // Only typed scores in these games: just how the scores went from game to game.
+  if (!st.firstBalls) return `${NO_BALLS}${byGameCard(st.byGame)}`;
   return `
       <div class="tiles">
         ${tile(fmtPct(st.strikes, st.firstBalls), 'Strikes')}
         ${tile(st.firstBallAvg.toFixed(1), '1st-ball pins')}
-        ${tile(fmtPct(st.splits, st.firstBalls), `Splits ${infoButton('split')}`)}
+        ${tile(fmtPct(st.splits, st.firstSeen), `Splits ${infoButton('split')}`)}
       </div>
       ${linesCard(st)}
       ${accuracyCard(st.accuracy)}

@@ -2,8 +2,11 @@
 // Open tests/e2e.html (served over http). Add ?stop=<step> to freeze the app at a step for screenshots:
 // welcome, form, summary300, pins, spareaim, game, summary, lanes, session, movegame, home, stats, statsfirst, statsspares, practicemiss, help,
 // lanetop, lanebottom, changelog, settings, about, lefty, feetarrow, adddetails, review, progress, monthly, lifetime, practice, goals, goalreached, minsettings, minhome,
-// minstats, mingame, minhelp, calendar, carry, moves, coach, coachgame, sparescost, rolling, chains, framemap, leaguesettings, leaguesummary, share, fixpins.
-// Add &scroll=<selector> to scroll a card into view there, and &skin=minimal to look at the Minimal theme up to the "lifetime" step (a later restore resets it).
+// minstats, mingame, minhelp, calendar, carry, moves, coach, coachgame, sparescost, rolling, chains, framemap, leaguesettings, leaguesummary, share, fixpins,
+// quickscore, quicksummary, quicksession, quickhomebtn, quickhome, typedhome, typedstats, typedlifetime, typedfirst, typedsummary,
+// logchips, reviewfix, logsettings, logform, scoreonly.
+// Add &scroll=<selector> to scroll a card into view there, and &skin=minimal to look at the Minimal theme up to the "lifetime" step (a later restore resets it)
+// and again from "quickscore" on.
 // Add &size=360x780 for a smaller phone (the default is 412x915), and &debug=overflow to list what makes the
 // frozen screen scroll sideways (it's also posted to /__results).
 
@@ -148,7 +151,8 @@ async function run() {
   await click('a[href="#/new"]');
   check('session form shown', !!$('#sessionForm'));
   check('the form folds away date, ball, oil and notes', !$('#sessionMore').open && ['#date', '#ball', '#oil', '#notes'].every((sel) => $('#sessionMore').contains($(sel))));
-  check('the form offers 3 logging levels, Feet & arrow picked', D.querySelectorAll('#logLevel [data-log]').length === 3 && $('[data-log="line"]').classList.contains('on'));
+  check('the form offers 5 logging levels, Score only first, Feet & arrow picked', D.querySelectorAll('#logLevel [data-log]').length === 5
+    && $('#logLevel [data-log]').dataset.log === 'score' && $('[data-log="line"]').classList.contains('on'));
   await click('[data-log="pins"]');
   check('the form offers Pins only', $('[data-log="pins"]').classList.contains('on') && !$('[data-log="line"]').classList.contains('on'));
   await click('[data-log="all"]'); // the next games record every detail
@@ -760,7 +764,7 @@ async function run() {
       `${D.documentElement.scrollWidth} > ${D.documentElement.clientWidth}: ${sticksOut().join(' | ')}`);
     // The picked choice is bold, so try each: the widest is Feet & arrow, the default.
     const wide = [];
-    for (const level of ['pins', 'line', 'all']) {
+    for (const level of ['score', 'frames', 'pins', 'line', 'all']) {
       await click(`#logCard [data-log="${level}"]`);
       if (sticksOut().length || D.documentElement.scrollWidth > D.documentElement.clientWidth) wide.push(`${level}: ${sticksOut().join(' | ')}`);
     }
@@ -1289,6 +1293,17 @@ async function run() {
   }
   await sleep(100);
   check('a bad game afterwards is not celebrated', text('.final-score') === '0' && !$('.goal-reached'), text('.hero'));
+  {
+    // Saving a ball of the game that reached the goal, with nothing changed (as adding feet
+    // would), leaves its "Goal reached" alone, though the bad game since has pulled the average down.
+    const goal = () => db().settings.goals.find((x) => x.key === 'average');
+    const reached = goal().reachedGame;
+    const its = db().sessions.find((x) => x.games.some((y) => y.id === reached));
+    await nav(`#/edit/${its.id}/${reached}/0/0`);
+    await click('[data-act="saveEdit"]');
+    await sleep(80);
+    check('adding details to a game keeps the goal it reached', !!reached && goal().reachedGame === reached && !!goal().reachedOn, JSON.stringify(goal()));
+  }
 
   // ---- Midnight lanes is the default theme; Minimal is one tap away ----
   const themeColor = () => D.querySelector('meta[name="theme-color"]').content;
@@ -1377,6 +1392,476 @@ async function run() {
     await nav('#/coach');
     check('after the session, the coach recaps the day', text('.topbar .t2') === 'After your session' && text('#coachChat').includes('1 game, average')
       && text('#coachChat').includes('What went well'), text('#coachChat').slice(0, 300));
+  }
+
+  // ---- Add a score: a game finished by typing its final score ----
+  {
+    const d = new Date();
+    const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    const today = iso(d);
+    // Type a score. The wait is for the Save buttons, which ignore a tap right after another.
+    const typeScore = async (v) => {
+      $('#finalScore').value = String(v);
+      await sleep(400);
+    };
+    const submitScore = async () => {
+      $('#scoreForm').requestSubmit();
+      await sleep(100);
+    };
+    const setField = async (sel, v) => {
+      $(sel).value = v;
+      $(sel).dispatchEvent(new W.Event('input', { bubbles: true }));
+      await sleep(30);
+    };
+    const c1 = () => db().sessions.find((s) => s.id === 'c1');
+    // The router shows a card instead of a broken screen, so look for it; and for numbers that didn't work out.
+    const broke = () => text('#view').includes('Something went wrong');
+    const clean = () => !/\b(NaN|null|undefined|Infinity)\b/.test(words($('#view')));
+    // &skin=minimal for screenshots of these steps: a restore went back to the default theme.
+    const keepSkin = async () => {
+      if (!SKIN) return;
+      const cur = db();
+      cur.settings.skin = SKIN;
+      localStorage.setItem('bowltrack.v1', JSON.stringify(cur));
+      W.dispatchEvent(new StorageEvent('storage', { key: 'bowltrack.v1', newValue: JSON.stringify(cur) }));
+      await sleep(100);
+    };
+    await keepSkin();
+
+    // From a game with a few balls logged: two strikes and a 9.
+    await nav('#/session/c1');
+    check('the session offers Add a score', $('#addScore')?.getAttribute('href') === '#/score/c1');
+    await click('[data-act="newgame"]');
+    await sleep(80);
+    await ball([]);
+    await ball([]);
+    await ball([7]);
+    const g2 = c1().games[1].id;
+    check('the game screen offers Score only among 5 choices, and no separate link', D.querySelectorAll('#logLevel [data-log]').length === 5 && !$('#typeScore'));
+    await click('[data-log="score"]');
+    await sleep(80);
+    check('Score only opens the final-score box for that game', W.location.hash === `#/score/c1/${g2}` && db().settings.log === 'score' && text('.topbar .t1') === 'Game 2 · final score'
+      && text('#scoreHint').startsWith('The 3 balls you logged') && !!$('#saveScoreMore') && !$('#scoreMore'), `${W.location.hash} ${text('.topbar .t1')}`);
+    check('with What to log under it, Score only picked', D.querySelectorAll('#logLevel [data-log]').length === 5 && $('#logLevel [data-log="score"]').classList.contains('on')
+      && $('.tb-back').getAttribute('href') === '#/session/c1');
+    stopAt('quickscore');
+    await click('#logLevel [data-log="pins"]');
+    await sleep(80);
+    check('another choice goes back to the next ball', W.location.hash === `#/game/c1/${g2}` && db().settings.log === 'pins' && text('.shot-head h2') === 'Frame 3 · Ball 2', `${W.location.hash} ${text('.shot-head h2')}`);
+    await click('[data-log="score"]');
+    await sleep(80);
+    await nav(`#/game/c1/${g2}`);
+    await sleep(60);
+    check('with Score only, the game screen hands over to the score box', W.location.hash === `#/score/c1/${g2}`, W.location.hash);
+    await typeScore(301);
+    await submitScore();
+    check('a score over 300 is refused', !$('#scoreProblem').hidden && text('#scoreProblem').includes('0 to 300') && !c1().games[1].done, text('#scoreProblem'));
+    await typeScore('1e2');
+    await submitScore();
+    check('so is a number written another way', text('#scoreProblem').includes('0 to 300') && !c1().games[1].done, text('#scoreProblem'));
+    await typeScore(20);
+    await submitScore();
+    check('so is one below what the logged frames add up to', text('#scoreProblem').includes('already add up to 29') && !c1().games[1].done, text('#scoreProblem'));
+    // X X 9, then the spare and strikes to the end: 279 at most.
+    await typeScore(280);
+    await submitScore();
+    check('and one above what the balls left could still bring', text('#scoreProblem').includes('can\'t end above 279') && !c1().games[1].done, text('#scoreProblem'));
+    await typeScore(187);
+    await submitScore();
+    {
+      const g = c1().games[1];
+      check('the typed score finishes the game and keeps its balls', g.typed === 187 && g.done && g.score === 187 && g.frames[0].length === 1 && g.frames[2].length === 1, JSON.stringify([g.typed, g.done, g.score]));
+      check('it opens a summary without a scoreboard', W.location.hash === `#/summary/c1/${g2}` && text('.final-score') === '187' && !$('.scoreboard') && !$('.frames-review')
+        && !$('#whatIf') && !$('#shareGame') && text('#typedInfo').includes('The 3 balls you logged'), text('#typedInfo'));
+      check('with Change score and a way back to the balls', !!$('#changeScore') && !!$('#logBalls') && !!$('#moveGame') && !$('[data-act="undo"]'));
+    }
+    stopAt('quicksummary');
+    await nav(`#/game/c1/${g2}`);
+    await sleep(60);
+    check('its game screen goes to the summary', W.location.hash === `#/summary/c1/${g2}`, W.location.hash);
+    await nav(`#/edit/c1/${g2}/0/0`);
+    await sleep(60);
+    check('so does editing one of its balls', W.location.hash === `#/summary/c1/${g2}`, W.location.hash);
+
+    // From the session: two more games in a row.
+    await nav('#/score/c1');
+    check('from the session it is the next game', text('.topbar .t1') === 'Game 3 · final score' && text('#scoreHint').startsWith('Counts toward your average'), text('.topbar .t1'));
+    await typeScore(150);
+    await click('#saveScoreMore');
+    await sleep(100);
+    check('Save · add another game stays for the next one', W.location.hash === '#/score/c1' && text('.topbar .t1') === 'Game 4 · final score' && $('#finalScore').value === ''
+      && text('#toast .toast-msg') === 'Game 3 saved: 150' && c1().games.length === 3, `${W.location.hash} ${text('.topbar .t1')}`);
+    await typeScore(201);
+    await submitScore();
+    const g4 = c1().games[3].id;
+    check('Save score opens the game', W.location.hash === `#/summary/c1/${g4}` && text('.final-score') === '201' && c1().games[3].typed === 201, W.location.hash);
+    await nav('#/session/c1');
+    check('the session marks typed games and counts them', D.querySelectorAll('.list .li-sub').length === 3 && text('.list li:nth-child(2) .li-sub') === 'Score typed in'
+      && text('#sessionTiles .tile:first-child .tv') === '4' && !broke() && clean(), text('.list'));
+    check('open frames a game comes from the logged game only', text('#sessionTiles .tile:nth-child(7) .tv') === '0.0', text('#sessionTiles .tile:nth-child(7)'));
+    stopAt('quicksession');
+
+    // Change the score, then go back to logging the balls.
+    await nav(`#/summary/c1/${g4}`);
+    await click('#changeScore');
+    await sleep(60);
+    check('Change score opens with the score', W.location.hash === `#/score/c1/${g4}` && text('.topbar .t1') === 'Game 4 · change score' && $('#finalScore').value === '201' && !$('#saveScoreMore'), text('.topbar .t1'));
+    await typeScore(210);
+    await submitScore();
+    check('the new score is saved', c1().games[3].typed === 210 && c1().games[3].score === 210 && text('.final-score') === '210', text('.final-score'));
+    await click('#logBalls');
+    await sleep(80);
+    {
+      const g = c1().games[3];
+      check('Log the balls instead reopens the game', W.location.hash === `#/game/c1/${g4}` && !('typed' in g) && !g.done && g.score === 0, JSON.stringify([g.done, g.score]));
+      check('and asks for balls again: Score only gives way to Pins only', db().settings.log === 'pins' && text('.shot-head h2') === 'Frame 1 · Ball 1' && !!$('#pins'), `${db().settings.log} ${text('.shot-head h2')}`);
+    }
+    await nav(`#/summary/c1/${g2}`);
+    await click('#logBalls');
+    await sleep(80);
+    check('not while another game is in progress: it opens that game', W.location.hash === `#/game/c1/${g4}` && c1().games[1].typed === 187
+      && text('#toast .toast-msg') === 'Finish the game in progress first', `${W.location.hash} ${text('#toast .toast-msg')}`);
+    // From the session, Add a score finishes the game in progress rather than adding one beside it.
+    await nav('#/score/c1');
+    check('Add a score takes the game in progress', text('.topbar .t1') === 'Game 4 · final score', text('.topbar .t1'));
+    await typeScore(199);
+    await submitScore();
+    check('and finishes it', c1().games.length === 4 && c1().games[3].typed === 199 && c1().games.every((g) => g.done));
+
+    // From Home: into the session on that date at that center, or a new one.
+    await nav('#/');
+    check('Home offers Add a score', $('.hero .actions-row #addScore')?.getAttribute('href') === '#/score');
+    stopAt('quickhomebtn');
+    await nav('#/score');
+    check('from Home it starts a session by default', text('.topbar .t1') === 'Add a score' && !$('#scoreMore').open && text('#scoreWhere') === 'Starts a new session today.', text('#scoreWhere'));
+    $('#scoreMore').open = true;
+    await setField('#scoreCenter', 'Test Lanes');
+    check('a center with a session today joins it', text('#scoreWhere') === 'Goes into your session at Test Lanes today (4 games so far).', text('#scoreWhere'));
+    stopAt('quickhome');
+    await typeScore(175);
+    await submitScore();
+    check('the score joins today\'s session', db().sessions.length === 1 && c1().games.length === 5 && c1().games[4].typed === 175 && W.location.hash === `#/summary/c1/${c1().games[4].id}`, W.location.hash);
+    {
+      const sinceBackup = db().settings.sessionsSinceBackup;
+      const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      await nav('#/score');
+      await setField('#scoreDate', iso(tomorrow));
+      await typeScore(160);
+      await submitScore();
+      check('a day still to come is refused', text('#scoreWhere').startsWith('That day is still to come') && db().sessions.length === 1 && W.location.hash === '#/score', text('#scoreWhere'));
+      await setField('#scoreDate', '2026-10-10');
+      await setField('#scoreCenter', 'Other Lanes');
+      check('another day and center starts a session', text('#scoreWhere').startsWith('Starts a new session at Other Lanes on ') && text('#scoreWhere').includes('Oct 10'), text('#scoreWhere'));
+      await typeScore(140);
+      await click('#saveScoreMore');
+      await sleep(100);
+      const first = db().sessions[0];
+      check('the new session is saved in date order, and counts toward the backup reminder', db().sessions.length === 2 && first.date === '2026-10-10' && first.center === 'Other Lanes'
+        && first.games.length === 1 && first.games[0].typed === 140 && db().settings.sessionsSinceBackup === sinceBackup + 1, JSON.stringify([first.date, first.center]));
+      check('an older session does not change what Home\'s "Bowl at" repeats', db().settings.last.center !== 'Other Lanes', JSON.stringify(db().settings.last));
+      check('and the next score goes into it', W.location.hash === `#/score/${first.id}` && text('.topbar .t1') === 'Game 2 · final score', W.location.hash);
+    }
+
+    // A backup keeps typed scores, and the spreadsheet has a row for a game with no balls.
+    storage.restoreBackup(localStorage.getItem('bowltrack.v1'));
+    await sleep(150);
+    check('a backup keeps typed scores', db().sessions[0].games[0].typed === 140 && c1().games.map((g) => g.typed ?? null).join() === ',187,150,199,175', c1().games.map((g) => g.typed ?? null).join());
+    {
+      let blob = null;
+      const make = URL.createObjectURL;
+      const tap = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = (b) => { blob = b; return 'blob:test'; };
+      HTMLAnchorElement.prototype.click = () => {};
+      try { await storage.exportCSV(); } finally {
+        URL.createObjectURL = make;
+        HTMLAnchorElement.prototype.click = tap;
+      }
+      const lines = blob ? (await blob.text()).replace(/^﻿/, '').split('\r\n') : [];
+      // A game's row without a frame number: the game column isn't "practice" and the frame column is empty.
+      const scoreOnly = lines.slice(1).map((l) => l.split(',')).filter((f) => f[5] !== 'practice' && f[7] === '');
+      check('the CSV has one row for each typed game without balls', scoreOnly.length === 4 && scoreOnly[0].slice(0, 7).join() === '2026-10-10,Other Lanes,,,Unknown,1,140'
+        && scoreOnly.every((f) => f.length === 20) && lines.every((l) => l.split(',').length >= 20), scoreOnly.map((f) => f.join()).join(' | '));
+    }
+
+    // Typed scores only, over two months and today, with goals: every screen still works.
+    storage.restoreBackup(JSON.stringify({
+      settings: { seenVersion: SW_VERSION, goals: [{ key: 'opens', target: 3 }, { key: 'average', target: 150 }] },
+      sessions: [
+        { id: 'q1', date: '2026-09-05', center: 'Test Lanes', games: [150, 160, 170].map((typed, i) => ({ id: `q1g${i}`, typed })) },
+        { id: 'q2', date: '2026-10-03', center: 'Test Lanes', games: [165, 201, 180].map((typed, i) => ({ id: `q2g${i}`, typed })) },
+        { id: 'q3', date: today, center: 'Test Lanes', games: [187, 175].map((typed, i) => ({ id: `q3g${i}`, typed })) },
+      ],
+    }));
+    await sleep(150);
+    await keepSkin();
+    await nav('#/');
+    check('typed scores only: Home shows the average, without ball tiles', !broke() && clean() && text('.hero-num') === '174' && !$('#homeTiles') && D.querySelectorAll('.sessions .sc').length === 8, text('.hero'));
+    check('the open frames goal waits for logged games', !!$('#homeGoals [data-goal-row="opens"]') && !$('#homeGoals li.met[data-goal-row="opens"]')
+      && text('#homeGoals [data-goal-row="opens"] strong').endsWith('–') && !!$('#homeGoals li.met[data-goal-row="average"]'), text('#homeGoals'));
+    stopAt('typedhome');
+    await nav('#/stats');
+    await click('[data-subtab="overview"]');
+    for (const key of ['overview', 'monthly', 'lifetime', 'first', 'spares', 'feel']) {
+      await click(`[data-subtab="${key}"]`);
+      check(`typed scores only: Stats ${key} draws`, tabOn(key) && !broke() && clean(), words($('#statsPanel')).slice(0, 200));
+      if (key === 'overview') {
+        check('Overview: no open frames a game, no bests that need balls', text('.tiles .tile:nth-child(6) .tv') === '–' && text('.tiles .tile:nth-child(4) .tv') === '–'
+          && !text('#bests').includes('Fewest open frames') && !text('#bests').includes('Most strikes') && text('#bests').includes('High game') && !$('#sparesCost'), text('#bests'));
+        stopAt('typedstats');
+      }
+      if (key === 'monthly') check('Monthly: a dash for open frames a game', text('#monthTiles .tile:nth-child(6) .tv') === '–' && !text('#monthBests').includes('Fewest open frames'), text('#monthTiles'));
+      if (key === 'lifetime') {
+        check('Lifetime: dashes for strikes and spares, 10 frames a game, no clean game', text('.tiles .tile:nth-child(3) .tv') === '–' && text('.tiles .tile:nth-child(5) .tv') === '–'
+          && text('#lifetime').includes('Frames bowled') && words($('#lifetime')).includes('80') && !text('#lifetime').includes('Clean games')
+          && ![...D.querySelectorAll('#reached li')].some((li) => li.textContent.includes('Clean game')) && text('#reached').includes('First 200 game'), text('#lifetime'));
+        stopAt('typedlifetime');
+      }
+      if (key === 'first') {
+        check('First ball: a note instead of empty cards', !!$('#noBalls') && !$('#chains') && !$('#frameMap') && !$('#lines') && !!$('#byGame'), words($('#statsPanel')).slice(0, 120));
+        stopAt('typedfirst');
+      }
+      if (key === 'spares') check('Spares: a note, and the way to practice', !!$('#noBalls') && !$('#spareCost') && !$('#spareTiles') && !!$('#statsPanel a[href="#/practice"]'));
+    }
+    await click('[data-subtab="overview"]');
+    await nav('#/goals');
+    check('typed scores only: Goals draws', !broke() && clean() && !$('#goalStatus li.met[data-goal-row="opens"]') && text('#goal-opens-hint').startsWith('Now –'), text('#goal-opens-hint'));
+    await nav('#/coach');
+    check('typed scores only: the coach recaps without made-up numbers', !broke() && clean() && text('#coachChat').includes('2 games, average 181')
+      && !/Strikes \d+%|No open frames/.test(text('#coachChat')), text('#coachChat').slice(0, 300));
+    await click('[data-q="improving"]');
+    check('and compares averages only', !broke() && !/\d% →/.test([...D.querySelectorAll('.bubble:not(.you)')].at(-1).textContent), [...D.querySelectorAll('.bubble:not(.you)')].at(-1).textContent.slice(0, 200));
+    await nav('#/session/q3');
+    check('typed scores only: the session draws', !broke() && clean() && text('#sessionTiles .tile:nth-child(2) .tv') === '181' && text('#sessionTiles .tile:nth-child(7) .tv') === '–', text('#sessionTiles'));
+    await nav('#/summary/q2/q2g1');
+    check('a typed 201 is a first 200 game', !broke() && clean() && text('.final-score') === '201' && text('#milestonePill').includes('First 200 game')
+      && text('#typedInfo') === 'Score typed in, so there are no strikes or spares to show.', text('.hero'));
+    stopAt('typedsummary');
+    await nav('#/move/q2/q2g1');
+    check('a typed game can be moved to another date', !broke() && text('.topbar .t1') === 'Move game 2', text('.topbar .t1'));
+
+    // ---- Entering and fixing balls: nothing lost, nothing saved that can't be right ----
+    // A finished game of strikes (frame 1 with feet and arrow, frame 2 with feet only), and a
+    // game in progress: 9 and a miss, 9 and a spare, now on frame 3.
+    const X = () => ({ standing: [] });
+    const strikes = [...Array.from({ length: 9 }, () => [X()]), [X(), X(), X()]];
+    strikes[0][0] = { standing: [], feet: 20, target: 10 };
+    strikes[1][0] = { standing: [], feet: 22 };
+    const started = [
+      [{ standing: [10], feet: 18 }, { standing: [10], tags: ['Missed left'] }],
+      [{ standing: [7] }, X()],
+      ...Array.from({ length: 8 }, () => []),
+    ];
+    storage.restoreBackup(JSON.stringify({ settings: { seenVersion: SW_VERSION }, sessions: [{ id: 'f1', date: today, center: 'Fix Lanes',
+      games: [{ id: 'f1g1', frames: strikes }, { id: 'f1g2', frames: started }] }] }));
+    await sleep(150);
+    await keepSkin();
+    const g = (i) => db().sessions.find((s) => s.id === 'f1').games[i];
+    const pinUp = (p) => $(`#pins .pin[data-pin="${p}"]`).classList.contains('up');
+    const ask = W.confirm;
+    let asked = '';
+    W.confirm = (m) => { asked = m; return true; };
+
+    await nav('#/game/f1/f1g2');
+    check('the game screen shows What to log as five choices', D.querySelectorAll('#logLevel [data-log]').length === 5 && $('#logLevel [data-log="line"]').classList.contains('on')
+      && text('.shot-head h2') === 'Frame 3 · Ball 1', text('.shot-head h2'));
+    check('a scoreboard box says which ball it is', $('.scoreboard button.box').getAttribute('aria-label') === 'Frame 1, ball 1: 9 pins'
+      && $('.scoreboard [data-f="1"][data-s="1"]').getAttribute('aria-label') === 'Frame 2, ball 2: spare', $('.scoreboard button.box').getAttribute('aria-label'));
+    stopAt('logchips');
+
+    // "Same as last ball", when the last ball only had its feet: the arrow you set stays.
+    await tapLane('target', 12);
+    const arrow = laneVal('target');
+    await click('[data-act="repeat"]');
+    check('Same as last ball keeps the arrow the last ball didn\'t have', laneVal('target') === arrow && arrow !== '–' && laneVal('feet') !== '–', `${laneVal('feet')} / ${laneVal('target')}`);
+    await click('#saveBtn');
+    check('and saves both', g(1).frames[2][0].feet === 18 && g(1).frames[2][0].target === 12, JSON.stringify(g(1).frames[2][0]));
+
+    // Changing What to log in the middle of a ball keeps what you set.
+    await click('[data-nudge="feet"]');
+    await tapPins([10]);
+    await click('[data-log="all"]');
+    check('more to log: the nudged feet and the pins stay', lineRow() === '19 12' && pinUp(10) && text('#saveBtn') === 'Save · 9 pins' && !!$('#more'), `${lineRow()} ${text('#saveBtn')}`);
+    await click('[data-log="pins"]');
+    check('Pins only hides the line and keeps the pins', !$('#lineCard') && pinUp(10));
+    await click('[data-log="line"]');
+    check('back to Feet & arrow: your last line again, pins still tapped', lineRow() === '18 12' && pinUp(10) && !$('#more'), lineRow());
+    await click('[data-log="all"]');
+    // A speed outside the box's range isn't one.
+    $('#speed').value = '100';
+    $('#speed').dispatchEvent(new W.Event('input', { bubbles: true }));
+    await click('#saveBtn');
+    {
+      const saved = JSON.parse(localStorage.getItem('bowltrack.v1')).sessions[0].games[1].frames[3][0];
+      check('a ball speed out of range is not saved', saved.speed === undefined && saved.feet === 18 && saved.standing.join() === '10', JSON.stringify(saved));
+    }
+
+    // The ball being entered waits while an earlier one is looked at or fixed.
+    await tapPins([10]);
+    await click('.scoreboard [data-f="0"][data-s="0"]');
+    check('tapping the scoreboard opens that ball', text('.shot-head h2') === 'Editing · Frame 1 · Ball 1', text('.shot-head h2'));
+    await click('[data-act="cancel"]');
+    check('Cancel brings back the ball you were entering, pins and all', text('.shot-head h2') === 'Frame 4 · Ball 2' && pinUp(10) && text('#saveBtn') === 'Save · 0 pins', `${text('.shot-head h2')} ${text('#saveBtn')}`);
+    // A fix that removes a ball asks first, during the game too: the 9 in frame 2 was a strike.
+    await click('.scoreboard [data-f="1"][data-s="0"]');
+    await tapPins([7]);
+    asked = '';
+    await click('[data-act="saveEdit"]');
+    check('a fix that drops a ball asks first, during the game too', asked.includes('Frame 2 keeps 1 ball instead of 2') && asked.includes('takes its feet, arrow and notes')
+      && g(1).frames[1].length === 1, asked);
+    check('and the ball you were entering is still there after the fix', text('.shot-head h2') === 'Frame 4 · Ball 2' && pinUp(10), text('.shot-head h2'));
+    // A spare that was made didn't miss: the 10 in frame 1 was picked up after all.
+    await click('.scoreboard [data-f="0"][data-s="1"]');
+    await tapPins([10]);
+    await click('[data-act="saveEdit"]');
+    check('a made spare loses its Missed tag', g(1).frames[0][1].standing.length === 0 && !g(1).frames[0][1].tags.includes('Missed left'), JSON.stringify(g(1).frames[0][1]));
+
+    // Undo twice, then a different first ball: the second comes back without pins that are down.
+    await click('#saveBtn'); // frame 4: 9, then a miss
+    await click('[data-act="undo"]');
+    await click('[data-act="undo"]');
+    check('Undo twice is back at the frame\'s first ball', text('.shot-head h2') === 'Frame 4 · Ball 1' && pinUp(10), text('.shot-head h2'));
+    await tapPins([10, 7]); // it left the 7, not the 10
+    await click('#saveBtn');
+    check('the ball after it comes back without the pin that is down now', text('.shot-head h2') === 'Frame 4 · Ball 2' && !$('#pins .pin.up') && text('#saveBtn') === 'Save · Spare! /', text('#saveBtn'));
+    await click('#saveBtn');
+    check('and the frame is saved as it was entered', g(1).frames[3].map((s) => s.standing.join()).join('|') === '7|', JSON.stringify(g(1).frames[3]));
+
+    // Add details (review): what was copied is named, and a pin fix inside it can be cancelled.
+    await nav('#/summary/f1/f1g1');
+    check('Add details is offered when you log feet and arrow', !!$('#reviewBtn') && $('.scoreboard button.box').getAttribute('aria-label') === 'Frame 1, ball 1: strike');
+    await click('#reviewBtn');
+    await sleep(80);
+    check('review says what it copied: only the arrow was missing', text('.shot-head h2') === 'Editing · Frame 2 · Ball 1'
+      && text('#reviewInfo').includes('Arrow copied from frame 1, ball 1: change it if this ball was different.'), text('#reviewInfo'));
+    await tapPins([10]);
+    await click('[data-act="saveNext"]');
+    check('a pin fix inside the review can be cancelled', text('.shot-head h2') === 'Editing · Frame 2 · Ball 2' && !!$('#fixInfo') && !!$('[data-act="cancel"]')
+      && !!$('[data-act="saveEdit"]') && !$('[data-act="skip"]'), text('.actionbar'));
+    stopAt('reviewfix');
+    await click('[data-act="cancel"]');
+    check('Cancel goes back to that ball, still in the review, nothing saved', text('.shot-head h2') === 'Editing · Frame 2 · Ball 1' && !!$('#reviewInfo') && !!$('[data-act="skip"]')
+      && g(0).score === 300 && g(0).frames[1].length === 1, `${text('.shot-head h2')} ${g(0).score}`);
+    await tapPins([10]);
+    await click('[data-act="saveNext"]');
+    await click('[data-act="saveEdit"]'); // the spare: nothing tapped
+    check('finishing the fix carries on with the next ball', text('.shot-head h2') === 'Editing · Frame 3 · Ball 1' && !!$('#reviewInfo') && g(0).frames[1].length === 2 && g(0).score < 300,
+      `${text('.shot-head h2')} ${g(0).score}`);
+    W.confirm = ask;
+
+    // With Pins only, the summary doesn't ask for feet and arrow on every ball.
+    await nav('#/settings');
+    await click('#logCard [data-log="pins"]');
+    await nav('#/summary/f1/f1g1');
+    check('Add details is not offered with Pins only', !$('#reviewBtn') && !!$('.scoreboard'));
+
+    // Add a score from Home says when it finishes a game in progress.
+    await nav('#/score');
+    $('#scoreMore').open = true;
+    await setField('#scoreCenter', 'Fix Lanes');
+    check('from Home, a game in progress there is named', text('#scoreWhere').startsWith('Finishes game 2, in progress at Fix Lanes today (') && text('#scoreWhere').endsWith('balls logged).')
+      && text('#scoreHint').startsWith('The '), text('#scoreWhere'));
+
+    // Score only from the session form: every game opens on the final-score box.
+    await nav('#/settings');
+    await click('#logCard [data-log="score"]');
+    check('Settings offers Score only', db().settings.log === 'score' && D.querySelectorAll('#logCard [data-log]').length === 5);
+    stopAt('logsettings');
+    await nav('#/new');
+    check('the session form shows Score only picked', $('#logLevel [data-log="score"]').classList.contains('on'));
+    stopAt('logform');
+    $('#center').value = 'Score Lanes';
+    $('#sessionForm').requestSubmit();
+    await sleep(150);
+    const scoreSession = db().sessions.find((s) => s.center === 'Score Lanes');
+    check('starting a session with Score only opens the score box', W.location.hash === `#/score/${scoreSession.id}/${scoreSession.games[0].id}` && text('.topbar .t1') === 'Game 1 · final score'
+      && text('#scoreHint').startsWith('Counts toward') && !!$('#logLevel [data-log="score"].on'), `${W.location.hash} ${text('.topbar .t1')}`);
+    stopAt('scoreonly');
+    await typeScore(150);
+    await submitScore();
+    check('its summary follows', text('.final-score') === '150' && W.location.hash.startsWith('#/summary/'), W.location.hash);
+    await click('[data-act="another"]');
+    await sleep(120);
+    check('Another game opens the score box again', W.location.hash.startsWith(`#/score/${scoreSession.id}/`) && text('.topbar .t1') === 'Game 2 · final score', `${W.location.hash} ${text('.topbar .t1')}`);
+    await nav('#/');
+    check('Home says Score only under Bowl at', !$('#bowlAgain') || text('#bowlAgainInfo').includes('Score only'), text('#bowlAgainInfo'));
+
+    // ---- A ball by its count: "Not sure which pins?" on the pin screens, and Frame scores ----
+    storage.restoreBackup(JSON.stringify({ settings: { seenVersion: SW_VERSION }, sessions: [{ id: 'k1', date: today, center: 'Count Lanes', games: [{ id: 'k1g1', frames: [] }] }] }));
+    await sleep(150);
+    await keepSkin();
+    const k = () => db().sessions[0].games[0];
+    const keys = () => D.querySelectorAll('#countPad [data-count]').length;
+    // The keypad's taps save at once with Frame scores, and ignore a tap right after another.
+    const tapCount = async (n) => {
+      await click(`#countPad [data-count="${n}"]`);
+      await sleep(400);
+    };
+    await nav('#/game/k1/k1g1');
+    check('the pin screen offers the count for a ball you didn\'t see', D.querySelectorAll('#logLevel [data-log]').length === 5 && !!$('#pins .pin') && text('#byCount') === 'Not sure which pins? Enter the count');
+    await click('#byCount');
+    check('it shows a keypad instead of the pins, a strike picked like an untouched rack', !!$('#countPad') && !$('#pins .pin') && keys() === 11 && $('#countPad [data-count="10"]').classList.contains('on')
+      && text('#saveBtn') === 'Save · Strike! X' && !!$('#byPins') && !!$('#lineCard') && text('#pinsCard h3') === 'Pins knocked down', `${keys()} ${text('#saveBtn')}`);
+    await click('#countPad [data-count="7"]');
+    check('picking a count sets what Save will save', text('#saveBtn') === 'Save · 7 pins' && $('#countPad [data-count="7"]').classList.contains('on') && !$('#countPad [data-count="10"]').classList.contains('on'), text('#saveBtn'));
+    stopAt('countlink');
+    await click('#byPins');
+    check('Tap the pins instead goes back to the pins', !!$('#pins .pin') && !$('#countPad') && text('#saveBtn') === 'Save · Strike! X');
+    await click('#byCount');
+    await click('#countPad [data-count="7"]');
+    await click('#saveBtn');
+    check('the ball is saved by its count: 3 pins left, which ones unknown, the line kept out of nothing', k().frames[0][0].standing.length === 3 && k().frames[0][0].unknown === true, JSON.stringify(k().frames[0][0]));
+    check('the next ball can only be by count, and says why', text('.shot-head h2') === 'Frame 1 · Ball 2' && text('.shot-head .pill') === '3 pins to pick up' && keys() === 4 && !$('#byPins')
+      && !!$('#countWhy') && !$('#aim') && text('#countPad .wide') === '/ · Spare', `${text('.shot-head h2')} ${keys()}`);
+    await click('#countPad [data-count="2"]');
+    check('a miss by count shows the Missed row', text('#saveBtn') === 'Save · 2 pins' && !$('#missRow').hidden);
+    await click('#saveBtn');
+    check('its 1 pin left is unknown too, and the next frame is back on the pins', k().frames[0][1].standing.length === 1 && k().frames[0][1].unknown === true && k().score === 9
+      && text('.shot-head h2') === 'Frame 2 · Ball 1' && !!$('#pins .pin') && !!$('#byCount'), JSON.stringify(k().frames[0][1]));
+
+    // Frame scores: every ball is one tap.
+    await click('[data-log="frames"]');
+    check('Frame scores shows only the keypad: no line, no Save', db().settings.log === 'frames' && keys() === 11 && !$('#saveBtn') && !$('#lineCard') && !$('#byPins') && !$('#byCount')
+      && !!$('[data-act="undo"]') && !!$('#countHint') && !$('#countPad .on') && $('#logLevel [data-log="frames"]').classList.contains('on'), `${db().settings.log} ${keys()}`);
+    stopAt('framescores');
+    await tapCount(10);
+    check('one tap saves a strike, known exactly', k().frames[1].length === 1 && k().frames[1][0].standing.length === 0 && !('unknown' in k().frames[1][0]) && text('.shot-head h2') === 'Frame 3 · Ball 1', text('.shot-head h2'));
+    await tapCount(9);
+    check('after a 9 the keypad offers the spare or a miss', text('.shot-head h2') === 'Frame 3 · Ball 2' && keys() === 2 && text('#countPad .wide') === '/ · Spare', `${text('.shot-head h2')} ${keys()}`);
+    await tapCount(1);
+    check('the spare is saved, and scored like any other', k().frames[2].map((s) => s.standing.length).join() === '1,0' && k().frames[2][0].unknown === true && !('unknown' in k().frames[2][1])
+      && k().score === 29, `${k().score}`);
+    await click('[data-act="undo"]');
+    check('Undo takes the tap back', k().frames[2].length === 1 && text('.shot-head h2') === 'Frame 3 · Ball 2' && keys() === 2, text('.shot-head h2'));
+    await tapCount(0);
+    check('a miss leaves the frame open', k().frames[2].map((s) => s.standing.length).join() === '1,1' && k().score === 37, `${k().score}`);
+    for (let i = 0; i < 9; i++) await tapCount(10); // strikes to the end
+    await sleep(100);
+    check('the game ends on its summary with the right score', W.location.hash === '#/summary/k1/k1g1' && text('.final-score') === '247' && k().done && !!$('.scoreboard'), `${W.location.hash} ${text('.final-score')}`);
+    check('a ball by count says how many pins it left, not which', text('.frames-review .fr:first-child .shot-row:first-child .shot-info').startsWith('Left 3 pins')
+      && !$('.frames-review .fr:first-child .mini-pins') && !$('.frames-review .fr:first-child a[href^="#/practice"]') && !$('.frames-review .tag-split'), text('.frames-review .fr:first-child'));
+    check('its strikes, spares and open frames count', text('.tiles .tile:first-child .tv') === '10' && text('.tiles .tile:nth-child(2) .tv') === '0/2' && text('.tiles .tile:nth-child(3) .tv') === '2', text('.tiles'));
+    stopAt('countsummary');
+    await nav('#/stats');
+    await click('[data-subtab="spares"]');
+    check('Spares says why there are no leaves to list', !broke() && clean() && text('#leaves').includes('entered by their count') && text('#spareTiles .tile:first-child .tv') === '0%', text('#leaves'));
+    await click('[data-subtab="first"]');
+    check('First ball still counts the strikes', !broke() && clean() && text('.tiles .tile:first-child .tv') === '83%', text('.tiles'));
+    await click('[data-subtab="overview"]');
+
+    // Later you remember the pins: open the ball and tap them.
+    await nav('#/edit/k1/k1g1/0/0');
+    check('a ball by count opens on the keypad, its count picked', !!$('#countPad') && $('#countPad [data-count="7"]').classList.contains('on') && !!$('#byPins'));
+    await click('#byPins');
+    await tapPins([4, 7, 10]);
+    await click('[data-act="saveEdit"]');
+    check('the ball after it is asked again, on the pins now', text('.shot-head h2') === 'Editing · Frame 1 · Ball 2' && !!$('#fixInfo') && D.querySelectorAll('#pins .pin:not(.gone)').length === 3, text('.shot-head h2'));
+    await tapPins([10]);
+    await click('[data-act="saveEdit"]');
+    check('both balls now have their pins', k().frames[0].map((s) => s.standing.join('-')).join('|') === '4-7-10|10' && !k().frames[0].some((s) => s.unknown) && k().score === 247, JSON.stringify(k().frames[0]));
+    await nav('#/stats');
+    await click('[data-subtab="spares"]');
+    check('and the leave shows up in Spares, as a split', !broke() && text('#leaves').includes('4-7-10'), text('#leaves').slice(0, 120));
+    await click('[data-subtab="overview"]');
   }
 }
 

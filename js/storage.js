@@ -4,13 +4,16 @@
 //   version: 1,
 //   settings: { hand: 'R'|'L', last: {center, ball, oil}, sessionsSinceBackup, lastBackup, keepAwake, haptics,
 //               skin: 'classic'|'minimal', seenVersion, log: 'pins'|'line'|'all', speedUnit: 'kph'|'mph',
-//               goals: [{ key, target, reachedOn, reachedGame }] },
-//   sessions: [{ id, date, center, lane, ball, oil, notes,
-//                games: [{ id, frames: [[shot, ...] x10], done, score }] }],
+//               goals: [{ key, target, reachedOn, reachedGame }],
+//               league: { on, base, pct, seasonStart, average } },
+//   sessions: [{ id, date, center, lane, ball, oil, notes, league,
+//                games: [{ id, frames: [[shot, ...] x10], done, score, typed }] }],
+//     (typed: the final score typed in for a game whose balls weren't all logged; left out otherwise)
 //   practice: [{ id, date, leave: [pins], made, miss: 'left'|'right'|null, feet, target }]   (spare practice tries)
 //   laneNotes: [{ id, center, lane, verdict: 'avoid'|'good'|null, tags: [], text, date }]   (one per center + lane)
 // }
 // shot = { standing: [pins], feet, target, breakpoint, hit, speed (mph), tags: [], note }
+//   (plus unknown: true on a ball entered by its count: `standing` then holds stand-in pins)
 
 import { scoreGame, knocked } from './scoring.js';
 import { normalizeDB, compactJSON } from './normalize.js';
@@ -147,7 +150,22 @@ export function newGame() {
 }
 
 export function refreshScore(game) {
-  game.score = scoreGame(game.frames).total;
+  game.score = game.typed ?? scoreGame(game.frames).total;
+}
+
+// Adds a session with `games`, in date order, and counts it toward the backup reminder.
+// The caller saves.
+export function addSession(fields, games) {
+  const session = { id: uid(), ...fields, games };
+  db.sessions.push(session);
+  sortSessions();
+  db.settings.sessionsSinceBackup = (db.settings.sessionsSinceBackup || 0) + 1;
+  return session;
+}
+
+// The latest session on `date` at `center`, or null: where a score added from Home goes.
+export function sessionOn(date, center) {
+  return db.sessions.filter((s) => s.date === date && s.center === center).pop() ?? null;
 }
 
 // Marks the goals that finishing `game` took from not met to met, so its summary can say so.
@@ -167,6 +185,27 @@ export function unstampGoals(game) {
     goal.reachedGame = null;
     goal.reachedOn = null;
   }
+}
+
+// Finishes `game` with its final score typed in, for a game whose balls weren't all logged, or
+// changes that score. The balls already logged stay. Goals follow a new score; saving the
+// same score again leaves the goals it reached alone. The caller saves.
+export function setTypedScore(session, game, score) {
+  if (game.done && game.typed === score) return;
+  game.typed = score;
+  game.done = true;
+  refreshScore(game);
+  unstampGoals(game);
+  stampReachedGoals(session, game);
+}
+
+// Back to logging ball by ball: the typed score goes and the game is in progress again.
+// The caller saves.
+export function clearTypedScore(game) {
+  delete game.typed;
+  game.done = false;
+  unstampGoals(game);
+  refreshScore(game);
 }
 
 // ---------- Backup / restore / export ----------
@@ -288,10 +327,14 @@ export async function exportCSV({ share = false } = {}) {
         const k = knocked(shots);
         shots.forEach((shot, si) => {
           rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, fi + 1, si + 1, k[si],
-            shot.standing.join(' '), shot.feet, shot.target, shot.breakpoint, shot.hit, shot.speed,
+            shot.unknown ? 'unknown' : shot.standing.join(' '), shot.feet, shot.target, shot.breakpoint, shot.hit, shot.speed,
             (shot.tags || []).join('; '), shot.note, s.notes, s.league ? 'yes' : '']);
         });
       });
+      // A typed score with no balls logged: one row, so the game isn't missing from the file.
+      if (g.typed != null && !g.frames.some((shots) => shots.length)) {
+        rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, ...Array(11).fill(''), s.notes, s.league ? 'yes' : '']);
+      }
     });
   }
   // Spare practice tries follow, with "practice" in the game column.

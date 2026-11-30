@@ -66,7 +66,8 @@ export function ballRead(shot, hand) {
   const tags = shot.tags ?? [];
   if (tags.includes(hand === 'L' ? TAG.missedLeft : TAG.missedRight)) return 'light';
   if (tags.includes(hand === 'L' ? TAG.missedRight : TAG.missedLeft)) return 'high';
-  return leaveRead(shot.standing, hand);
+  // Entered by its count: which pins it left isn't known, so the leave says nothing.
+  return shot.unknown ? null : leaveRead(shot.standing, hand);
 }
 
 // "(feet 20 → 18, keep arrow 10)", or '' without a line to start from.
@@ -211,6 +212,9 @@ export function brief(db, center) {
   return items;
 }
 
+// " Strikes 30%, spares 2 of 5." to follow another sentence, or nothing when there's nothing to say.
+const sentence = (s) => (s ? ` ${s[0].toUpperCase()}${s.slice(1)}.` : '');
+
 // After today's session: how it compared with your usual, what went well, what to work on.
 export function recap(db, session) {
   const today = computeStats([session]);
@@ -219,16 +223,17 @@ export function recap(db, session) {
   const avgToday = Math.round(today.average);
   const usualAvg = usual.average == null ? null : Math.round(usual.average);
   const rate = (a, b) => pct(a, b) ?? 0;
-  const strikeDiff = usual.firstBalls ? rate(today.strikes, today.firstBalls) - rate(usual.strikes, usual.firstBalls) : 0;
+  const strikeDiff = usual.firstBalls && today.firstBalls ? rate(today.strikes, today.firstBalls) - rate(usual.strikes, usual.firstBalls) : 0;
   const spareDiff = usual.spareChances && today.spareChances ? rate(today.sparesMade, today.spareChances) - rate(usual.sparesMade, usual.spareChances) : 0;
 
+  // Strikes and spares only when balls were logged today: a day of typed scores has none to count.
   const facts = [
-    `Strikes ${rate(today.strikes, today.firstBalls)}%${usual.firstBalls ? ` (usually ${rate(usual.strikes, usual.firstBalls)}%)` : ''}`,
+    today.firstBalls && `strikes ${rate(today.strikes, today.firstBalls)}%${usual.firstBalls ? ` (usually ${rate(usual.strikes, usual.firstBalls)}%)` : ''}`,
     today.spareChances && `spares ${today.sparesMade} of ${today.spareChances}${usual.spareChances ? ` (usually ${rate(usual.sparesMade, usual.spareChances)}%)` : ''}`,
   ].filter(Boolean).join(', ');
   const items = [{
     title: usualAvg == null ? 'Today' : avgToday >= usualAvg + 5 ? 'A good day' : avgToday <= usualAvg - 5 ? 'A tough day' : 'A steady day',
-    text: `${plural(today.games.length, 'game')}, average ${avgToday}${usualAvg == null ? '' : ` (your usual: ${usualAvg})`}. ${facts}.`,
+    text: `${plural(today.games.length, 'game')}, average ${avgToday}${usualAvg == null ? '' : ` (your usual: ${usualAvg})`}.${sentence(facts)}`,
   }];
 
   const well = [];
@@ -236,7 +241,7 @@ export function recap(db, session) {
   if (before.high != null && today.high > before.high) well.push(`A new high game: ${today.high}!`);
   if (strikeDiff >= 5) well.push('More strikes than usual.');
   if (spareDiff >= 5) well.push('Better spare shooting than usual.');
-  if (today.opens === 0 && today.games.length) well.push('No open frames.');
+  if (today.opensPerGame === 0 && today.logged === today.games.length) well.push('No open frames.');
   if (!well.length) well.push(`Your best game today was ${today.high}.`);
   items.push({ title: 'What went well', text: well.join(' ') });
 
@@ -271,7 +276,7 @@ export function questions(db, ctx) {
   if (all.spareChances) qs.push({ key: 'spares', label: 'How do I make more spares?' });
   qs.push({ key: 'speed', label: 'Should I change my speed?' });
   if (all.games.length) qs.push({ key: 'improving', label: 'Am I improving?' }, { key: 'workon', label: 'What should I work on?' });
-  if (all.games.length < 3) qs.push({ key: 'findline', label: 'How do I find my line?' }, { key: 'arrows', label: 'How does aiming at arrows work?' });
+  if (all.games.length < 3 || !all.firstBalls) qs.push({ key: 'findline', label: 'How do I find my line?' }, { key: 'arrows', label: 'How does aiming at arrows work?' });
   return qs;
 }
 
@@ -305,7 +310,9 @@ function leaveItems(db, pins) {
 function strikeItems(db) {
   const hand = db.settings.hand;
   const side = sides(hand);
-  const st = recentStats(db.sessions);
+  // Your recent games, or all of them when the recent ones have only typed scores.
+  const recent = recentStats(db.sessions);
+  const st = recent.firstBalls ? recent : computeStats(db.sessions);
   const reads = collectShots(st.games.map(({ session, game }) => ({ ...session, games: [game] })))
     .filter((x) => x.fresh).map((x) => ballRead(x.shot, hand));
   const light = reads.filter((r) => r === 'light').length;
@@ -331,10 +338,12 @@ function strikeItems(db) {
 
 function spareItems(db) {
   const all = computeStats(db.sessions);
-  const st = recentStats(db.sessions);
+  // Your recent games, or all of them when the recent ones have only typed scores.
+  const recent = recentStats(db.sessions);
+  const st = recent.spareChances ? recent : all;
   const items = [{
     title: 'Your spares',
-    text: `You've made ${pct(st.sparesMade, st.spareChances) ?? 0}% of your spares lately${st.singleChances ? `, and ${pct(st.singleMade, st.singleChances)}% of single pins` : ''}. Picking up spares is the quickest way to raise your average: every missed spare costs about 10 pins.`,
+    text: `You've made ${pct(st.sparesMade, st.spareChances) ?? 0}% of your spares${st === recent ? ' lately' : ''}${st.singleChances ? `, and ${pct(st.singleMade, st.singleChances)}% of single pins` : ''}. Picking up spares is the quickest way to raise your average: every missed spare costs about 10 pins.`,
   }, {
     title: 'The 3-6-9 system',
     text: 'Keep your strike-ball arrow and only move your feet: the farther the pin is from your strike line, the more you move. The spare aim under your line counts the boards for you and learns from your tries.',
@@ -398,9 +407,15 @@ function improvingItems(db) {
   } else {
     const a1 = Math.round(p.first.average);
     const a2 = Math.round(p.last.average);
+    // Strikes and spares only when both sides have balls to count.
+    const change = (label, a, b) => (a == null || b == null ? null : `${label} ${a}% → ${b}%`);
+    const marks = [
+      change('strikes', pct(p.first.strikes, p.first.firstBalls), pct(p.last.strikes, p.last.firstBalls)),
+      change('spares', pct(p.first.sparesMade, p.first.spareChances), pct(p.last.sparesMade, p.last.spareChances)),
+    ].filter(Boolean).join(', ');
     items.push({
       title: a2 > a1 ? 'Yes, you are!' : a2 < a1 ? 'Not lately' : 'Holding steady',
-      text: `Your last ${p.k} games average ${a2}, against ${a1} in your first ${p.k}. Strikes ${pct(p.first.strikes, p.first.firstBalls) ?? 0}% → ${pct(p.last.strikes, p.last.firstBalls) ?? 0}%, spares ${pct(p.first.sparesMade, p.first.spareChances) ?? 0}% → ${pct(p.last.sparesMade, p.last.spareChances) ?? 0}%.`,
+      text: `Your last ${p.k} games average ${a2}, against ${a1} in your first ${p.k}.${sentence(marks)}`,
       basis: `From ${plural(p.total, 'game')}.`,
       link: { href: '#/stats', label: 'See your progress' },
     });

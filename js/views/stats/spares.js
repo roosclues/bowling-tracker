@@ -6,15 +6,18 @@ import { spareAimFor, practiceByLeave, sparePinsLost } from '../../stats.js';
 import { miniPins } from '../../pins.js';
 import { infoButton } from '../../terms.js';
 import { tipsHTML, kvRow } from '../../ui.js';
-import { fmtPct, fmtShortDate, pct } from '../../util.js';
-import { tile, tileCount } from './parts.js';
+import { fmtPct, fmtShortDate, pct, plural } from '../../util.js';
+import { tile, tileCount, NO_BALLS } from './parts.js';
 
 function leavesCard(st, hand) {
   if (!st.leaves.length) {
+    // Leaves entered by their count say how many pins, not which: nothing to list.
     return `
-      <section class="card">
+      <section class="card" id="leaves">
         <div class="card-h"><h3>Most common leaves</h3></div>
-        <p class="hint">No leaves yet. All strikes? 🎳</p>
+        <p class="hint">${st.leaveCount
+          ? 'Your balls were entered by their count, so which pins you leave isn\'t known. Tap the pins on a ball to see your leaves here.'
+          : 'No leaves yet. All strikes? 🎳'}</p>
       </section>`;
   }
   // Aims start from your usual strike line over all games and learn from your tries, like
@@ -22,7 +25,8 @@ function leavesCard(st, hand) {
   const practice = practiceByLeave(db.practice);
   const outcome = (x) => {
     if (!x.next) return 'no 2nd ball yet';
-    const result = x.next.standing.length ? `missed, left ${x.next.standing.join('-')}` : 'picked up';
+    const still = x.next.standing;
+    const result = !still.length ? 'picked up' : x.next.unknown ? `missed, left ${plural(still.length, 'pin')}` : `missed, left ${still.join('-')}`;
     const used = [x.next.feet != null && `feet ${x.next.feet}`, x.next.target != null && `arrow ${x.next.target}`].filter(Boolean);
     return result + (used.length ? ` · ${used.join(', ')}` : '');
   };
@@ -72,6 +76,10 @@ function spareCostCard(lost) {
 export function body({ st, hints }) {
   const practiced = db.practice.length;
   const practiceMade = db.practice.filter((p) => p.made).length;
+  const practiceLine = practiced ? `<p class="meta" id="practiceLine">Spare practice: ${practiceMade} of ${practiced} made (${fmtPct(practiceMade, practiced)})</p>` : '';
+  const practiceLink = '<a class="btn block" href="#/practice">Go to Spare practice</a>';
+  // Only typed scores in these games: no spares to count, but practice still applies.
+  if (!st.firstBalls) return `${NO_BALLS}${practiceLine}${practiceLink}`;
   return `
       <div class="tiles pairs" id="spareTiles">
         ${tile(fmtPct(st.sparesMade, st.spareChances), 'Spares made', tileCount(st.sparesMade, st.spareChances))}
@@ -82,6 +90,6 @@ export function body({ st, hints }) {
       ${spareCostCard(sparePinsLost(st))}
       ${tipsHTML(hints.filter((t) => t.topic === 'spares'))}
       ${leavesCard(st, db.settings.hand)}
-      ${practiced ? `<p class="meta" id="practiceLine">Spare practice: ${practiceMade} of ${practiced} made (${fmtPct(practiceMade, practiced)})</p>` : ''}
-      <a class="btn block" href="#/practice">Go to Spare practice</a>`;
+      ${practiceLine}
+      ${practiceLink}`;
 }
