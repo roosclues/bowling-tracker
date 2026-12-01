@@ -73,6 +73,21 @@ function spareCostCard(lost) {
     </section>`;
 }
 
+// Spares with your spare ball against your strike ball, once both have a few tries ("Which
+// ball" under More details).
+const BALLS_MIN = 5;
+function ballsCard({ spare, strike }) {
+  if (spare.n < BALLS_MIN || strike.n < BALLS_MIN) return '';
+  return `
+    <section class="card" id="spareBalls">
+      <div class="card-h"><h3>Spare ball vs strike ball</h3>${infoButton('whichBall')}</div>
+      <ul class="kv side">
+        ${kvRow('With your spare ball', fmtPct(spare.made, spare.n), { side: `${spare.made} of ${spare.n}` })}
+        ${kvRow('With your strike ball', fmtPct(strike.made, strike.n), { side: `${strike.made} of ${strike.n}` })}
+      </ul>
+    </section>`;
+}
+
 export function body({ st, hints }) {
   const practiced = db.practice.length;
   const practiceMade = db.practice.filter((p) => p.made).length;
@@ -88,6 +103,7 @@ export function body({ st, hints }) {
         ${tile(fmtPct(st.splitMade, st.splitChances), `Splits made ${infoButton('split')}`, tileCount(st.splitMade, st.splitChances))}
       </div>
       ${spareCostCard(sparePinsLost(st))}
+      ${ballsCard(st.spareBalls)}
       ${tipsHTML(hints.filter((t) => t.topic === 'spares'))}
       ${leavesCard(st, db.settings.hand)}
       ${practiceLine}

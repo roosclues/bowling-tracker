@@ -1,4 +1,4 @@
-import { scoreGame, nextShot, gameDone, marks, isSplit, frameDone, repairFrame, maxScore, pinsBefore, countShot, leaveUnknown } from '../js/scoring.js';
+import { scoreGame, nextShot, gameDone, marks, isSplit, frameDone, repairFrame, maxScore, pinsBefore, countShot, leaveUnknown, withSeen } from '../js/scoring.js';
 import { normalizeDB, compactJSON } from '../js/normalize.js';
 import {
   computeStats, progress, personalBests, sessionAverages, seriesScores, seriesOf, scoreWithSpares,
@@ -878,8 +878,9 @@ test('fixing a ball drops a later one whose rack changed', () => {
   eq(repairFrame(9, [b(), b(), b()]).shots.length, 3);
 });
 
-test('Score only is a What to log choice that restore keeps', () => {
-  eq(normalizeDB({ sessions: [], settings: { log: 'score' } }).settings.log, 'score');
+test('What to log: Frame scores is kept, and a saved Score only becomes it', () => {
+  eq(normalizeDB({ sessions: [], settings: { log: 'frames' } }).settings.log, 'frames');
+  eq(normalizeDB({ sessions: [], settings: { log: 'score' } }).settings.log, 'frames');
   eq(normalizeDB({ sessions: [], settings: { log: 'scores' } }).settings.log, 'line');
 });
 
@@ -924,9 +925,51 @@ test('restore keeps unknown where it means something', () => {
   const db = normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'a', frames: countGame([7, 2, 10]) }, { id: 'b', frames: game([7, 2, 10]) }] }] });
   eq(normalizeDB(JSON.parse(compactJSON(db))), db);
   eq(compactJSON(db).split('"unknown"').length - 1, 2);
-  // "All still up" is known; a ball after an unknown leave is unknown whatever the file says.
+  // "All still up" is known; a ball after an unknown leave keeps its own pins when they were seen.
   const odd = normOne({ frames: [[{ standing: TEN, unknown: true }, { standing: [] }], [{ standing: [1, 2, 3], unknown: true }, { standing: [1] }]] });
-  eq(odd.frames.slice(0, 2).map((f) => f.map((s) => !!s.unknown)), [[false, false], [true, true]]);
+  eq(odd.frames.slice(0, 2).map((f) => f.map((s) => !!s.unknown)), [[false, false], [true, false]]);
+});
+
+test('pins seen after the next ball are told to the ball entered by its count', () => {
+  const seven = { ...countShot(TEN, 7), feet: 20 };
+  // One pin left, the 10: it was standing after the first ball too, with two others unknown.
+  eq(withSeen(seven, [10], TEN), { standing: [1, 2, 10], feet: 20, unknown: true });
+  eq(withSeen(seven, [7, 10], TEN), { standing: [1, 7, 10], feet: 20, unknown: true });
+  // Nothing fell: all three are known, and the ball isn't unknown any more.
+  eq(withSeen(seven, [4, 7, 10], TEN), { standing: [4, 7, 10], feet: 20 });
+  // The spare: nothing seen, nothing learned.
+  eq(withSeen(seven, [], TEN), { standing: [1, 2, 3], feet: 20, unknown: true });
+  // And the frame it makes is a valid one: the second ball's pins are among the first's.
+  const g = normOne({ frames: [[withSeen(seven, [10], TEN), { standing: [10] }]] });
+  eq(g.frames[0].map((s) => [s.standing.join('-'), !!s.unknown]), [['1-2-10', true], ['10', false]]);
+});
+
+test('which ball is saved when logged, and left out when not', () => {
+  const db = normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'g', frames: [
+    [{ standing: [10], spareBall: false }, { standing: [], spareBall: true }],
+    [{ standing: [7], spareBall: null }, { standing: [7], spareBall: 'yes' }],
+  ] }] }] });
+  const [a, b] = db.sessions[0].games[0].frames;
+  eq([a[0].spareBall, a[1].spareBall, 'spareBall' in b[0], 'spareBall' in b[1]], [false, true, false, false]);
+  const small = compactJSON(db);
+  eq(normalizeDB(JSON.parse(small)), db);
+  eq(small.split('"spareBall"').length - 1, 2);
+  // A ball as the game screen builds it, with nothing picked: null isn't written.
+  eq(compactJSON({ standing: [], spareBall: null, feet: 20 }), '{"standing":[],"feet":20}');
+});
+
+test('spares by the ball they were thrown with, and a tip when one is clearly better', () => {
+  // Six frames of 9 and a spare ball: made with the spare ball, missed with the strike ball.
+  const frame = (spareBall, made) => [{ standing: [10] }, { standing: made ? [] : [10], spareBall }];
+  const of = (frames) => computeStats([normalizeDB({ sessions: [{ id: 's', date: '2026-11-01', games: [{ id: 'g', frames }] }] }).sessions[0]]);
+  const st = of([frame(true, true), frame(true, true), frame(true, true), frame(true, true), frame(true, false),
+    frame(false, true), frame(false, false), frame(false, false), frame(false, false), [{ standing: [10] }, { standing: [10], spareBall: false }]]);
+  eq(st.spareBalls, { spare: { n: 5, made: 4 }, strike: { n: 5, made: 1 } });
+  const tip = tips(st, 'R').find((t) => t.title === 'Your spare ball is working');
+  eq(!!tip && tip.topic === 'spares' && tip.text.includes('80%') && tip.text.includes('20%') && tip.basis.includes('10 spare balls'), true);
+  // Not logged, or too few of one: nothing to compare.
+  eq(of([frame(null, true), frame(null, false)]).spareBalls, { spare: { n: 0, made: 0 }, strike: { n: 0, made: 0 } });
+  eq(tips(of([frame(true, true), frame(false, false)]), 'R').some((t) => t.title.includes('spare ball')), false);
 });
 
 test('balls by count count for strikes and spares, not for which pins you leave', () => {

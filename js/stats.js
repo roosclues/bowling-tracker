@@ -126,6 +126,15 @@ function statsOf(sessions) {
   const multiMade = multiChances.filter((x) => x.next.standing.length === 0);
   const splits = leaveShots.filter((x) => seen(x) && isSplit(x.shot.standing));
 
+  // Spares by the ball they were thrown with, where "which ball" was logged on the spare ball.
+  const spareBalls = { spare: { n: 0, made: 0 }, strike: { n: 0, made: 0 } };
+  for (const x of spareChances) {
+    if (typeof x.next.spareBall !== 'boolean') continue;
+    const e = spareBalls[x.next.spareBall ? 'spare' : 'strike'];
+    e.n++;
+    if (x.next.standing.length === 0) e.made++;
+  }
+
   // Open frames: completed frames with no strike or spare, over the games logged ball by ball.
   // A game with a typed score had its ten frames too, but doesn't say which were open.
   const logged = fullyLogged(games);
@@ -280,6 +289,7 @@ function statsOf(sessions) {
     splitMade: splitMade.length,
     splits: splits.length,
     leaveCount: leaveShots.length,
+    spareBalls,
     frames, opens,
     // Games logged ball by ball, and their open frames a game (null when there are none).
     logged: logged.length,

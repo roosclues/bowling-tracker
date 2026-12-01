@@ -15,7 +15,7 @@ import { hitLabel } from '../terms.js';
 import { miniPins } from '../pins.js';
 import { esc, fmtPct, go, avg, plural, fmtSpeed, toast, tapGuard } from '../util.js';
 import { topbar, icon, tipsHTML } from '../ui.js';
-import { reopenLastBall, ballsWithoutLine, resetEntry, logBalls } from './game.js';
+import { reopenLastBall, ballsWithoutLine, resetEntry } from './game.js';
 import { showLanes, laneNoteRow } from './lanes.js';
 import { showStatsTab } from './stats.js';
 import { milestones, milestonesForGame } from '../milestones.js';
@@ -45,6 +45,7 @@ function shotRow(shots, i, m, f) {
   if (s.target != null) parts.push(`Arrow ${s.target}`);
   if (s.breakpoint != null) parts.push(`Breakpoint ${s.breakpoint}`);
   if (s.hit) parts.push(hitLabel(s.hit));
+  if (s.spareBall) parts.push('Spare ball');
   if (s.speed != null) parts.push(fmtSpeed(s.speed, db.settings.speedUnit));
   const split = fresh && seen && isSplit(s.standing);
   let result = fresh ? 'Strike' : 'Spare';
@@ -92,8 +93,8 @@ export function render(root, sid, gid) {
   // The 3-game series, once this session's first three games are done (and this is one of them).
   const series = session.games.filter((g) => g.done).indexOf(game) < 3 ? seriesOf(session) : null;
   const missing = ballsWithoutLine(game).length;
-  // Only offered to someone who logs feet and arrow: with Pins only or Score only, every ball
-  // would be "missing" them, every game. Tapping a ball still opens it.
+  // Only offered to someone who logs feet and arrow: with Frame scores or Pins only, every
+  // ball would be "missing" them, every game. Tapping a ball still opens it.
   const logsLine = db.settings.log === 'line' || db.settings.log === 'all';
   // On a league night: the score with the handicap from the league average going into it.
   const handicap = session.league && db.settings.league.on ? leagueStanding(db.sessions, db.settings.league, session).handicap : null;
@@ -210,7 +211,6 @@ export function render(root, sid, gid) {
       if (!confirm(`Take away the typed score (${game.score}) and log this game ball by ball?`)) return;
       clearTypedScore(game);
       resetEntry(); // nothing left over from before the score was typed
-      logBalls();
       save();
       go(`#/game/${sid}/${gid}`, { replace: true });
     } else if (act === 'lanenote') {

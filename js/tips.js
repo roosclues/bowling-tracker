@@ -75,6 +75,20 @@ export function tips(stats, hand, sessions = null, speedUnit = 'kph', aimOf = nu
     });
   }
 
+  // One ball clearly picks up more spares than the other ("Which ball" under More details).
+  const { spare, strike } = stats.spareBalls;
+  if (spare.n >= 5 && strike.n >= 5 && Math.abs(pct(spare.made, spare.n) - pct(strike.made, strike.n)) >= 15) {
+    const better = pct(spare.made, spare.n) > pct(strike.made, strike.n);
+    out.push({
+      topic: 'spares',
+      title: better ? 'Your spare ball is working' : 'Your strike ball makes more spares',
+      text: better
+        ? `You make ${pct(spare.made, spare.n)}% of your spares with your spare ball and ${pct(strike.made, strike.n)}% with your strike ball. Throw the spare ball at every single pin, not only the corners.`
+        : `You make ${pct(strike.made, strike.n)}% of your spares with your strike ball and ${pct(spare.made, spare.n)}% with your spare ball. A spare ball goes straight, so it needs a straighter aim: stand further across the lane and throw it at the pin, not at your usual arrow.`,
+      basis: `From ${plural(spare.n + strike.n, 'spare ball')} with the ball logged.`,
+    });
+  }
+
   if (stats.firstBalls >= 20 && stats.splits / stats.firstBalls >= 0.12) {
     out.push({
       topic: 'line',

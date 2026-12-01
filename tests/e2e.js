@@ -151,8 +151,8 @@ async function run() {
   await click('a[href="#/new"]');
   check('session form shown', !!$('#sessionForm'));
   check('the form folds away date, ball, oil and notes', !$('#sessionMore').open && ['#date', '#ball', '#oil', '#notes'].every((sel) => $('#sessionMore').contains($(sel))));
-  check('the form offers 5 logging levels, Score only first, Feet & arrow picked', D.querySelectorAll('#logLevel [data-log]').length === 5
-    && $('#logLevel [data-log]').dataset.log === 'score' && $('[data-log="line"]').classList.contains('on'));
+  check('the form offers 4 logging levels, Frame scores first, Feet & arrow picked', D.querySelectorAll('#logLevel [data-log]').length === 4
+    && $('#logLevel [data-log]').dataset.log === 'frames' && $('[data-log="line"]').classList.contains('on'));
   await click('[data-log="pins"]');
   check('the form offers Pins only', $('[data-log="pins"]').classList.contains('on') && !$('[data-log="line"]').classList.contains('on'));
   await click('[data-log="all"]'); // the next games record every detail
@@ -764,7 +764,7 @@ async function run() {
       `${D.documentElement.scrollWidth} > ${D.documentElement.clientWidth}: ${sticksOut().join(' | ')}`);
     // The picked choice is bold, so try each: the widest is Feet & arrow, the default.
     const wide = [];
-    for (const level of ['score', 'frames', 'pins', 'line', 'all']) {
+    for (const level of ['frames', 'pins', 'line', 'all']) {
       await click(`#logCard [data-log="${level}"]`);
       if (sticksOut().length || D.documentElement.scrollWidth > D.documentElement.clientWidth) wide.push(`${level}: ${sticksOut().join(' | ')}`);
     }
@@ -1437,22 +1437,12 @@ async function run() {
     await ball([]);
     await ball([7]);
     const g2 = c1().games[1].id;
-    check('the game screen offers Score only among 5 choices, and no separate link', D.querySelectorAll('#logLevel [data-log]').length === 5 && !$('#typeScore'));
-    await click('[data-log="score"]');
-    await sleep(80);
-    check('Score only opens the final-score box for that game', W.location.hash === `#/score/c1/${g2}` && db().settings.log === 'score' && text('.topbar .t1') === 'Game 2 · final score'
-      && text('#scoreHint').startsWith('The 3 balls you logged') && !!$('#saveScoreMore') && !$('#scoreMore'), `${W.location.hash} ${text('.topbar .t1')}`);
-    check('with What to log under it, Score only picked', D.querySelectorAll('#logLevel [data-log]').length === 5 && $('#logLevel [data-log="score"]').classList.contains('on')
-      && $('.tb-back').getAttribute('href') === '#/session/c1');
+    check('the game screen has four What to log choices, without Score only', D.querySelectorAll('#logLevel [data-log]').length === 4 && !$('[data-log="score"]') && !$('#typeScore'));
+    // The session's Add a score finishes the game in progress.
+    await nav('#/score/c1');
+    check('Add a score opens for the game in progress', text('.topbar .t1') === 'Game 2 · final score' && text('#scoreHint').startsWith('The 3 balls you logged') && !!$('#saveScoreMore')
+      && !$('#scoreMore') && !$('#logLevel') && $('.tb-back').getAttribute('href') === '#/session/c1', `${W.location.hash} ${text('.topbar .t1')}`);
     stopAt('quickscore');
-    await click('#logLevel [data-log="pins"]');
-    await sleep(80);
-    check('another choice goes back to the next ball', W.location.hash === `#/game/c1/${g2}` && db().settings.log === 'pins' && text('.shot-head h2') === 'Frame 3 · Ball 2', `${W.location.hash} ${text('.shot-head h2')}`);
-    await click('[data-log="score"]');
-    await sleep(80);
-    await nav(`#/game/c1/${g2}`);
-    await sleep(60);
-    check('with Score only, the game screen hands over to the score box', W.location.hash === `#/score/c1/${g2}`, W.location.hash);
     await typeScore(301);
     await submitScore();
     check('a score over 300 is refused', !$('#scoreProblem').hidden && text('#scoreProblem').includes('0 to 300') && !c1().games[1].done, text('#scoreProblem'));
@@ -1514,7 +1504,7 @@ async function run() {
     {
       const g = c1().games[3];
       check('Log the balls instead reopens the game', W.location.hash === `#/game/c1/${g4}` && !('typed' in g) && !g.done && g.score === 0, JSON.stringify([g.done, g.score]));
-      check('and asks for balls again: Score only gives way to Pins only', db().settings.log === 'pins' && text('.shot-head h2') === 'Frame 1 · Ball 1' && !!$('#pins'), `${db().settings.log} ${text('.shot-head h2')}`);
+      check('and asks for its balls again', text('.shot-head h2') === 'Frame 1 · Ball 1' && !!$('#pins .pin'), `${db().settings.log} ${text('.shot-head h2')}`);
     }
     await nav(`#/summary/c1/${g2}`);
     await click('#logBalls');
@@ -1580,7 +1570,7 @@ async function run() {
       // A game's row without a frame number: the game column isn't "practice" and the frame column is empty.
       const scoreOnly = lines.slice(1).map((l) => l.split(',')).filter((f) => f[5] !== 'practice' && f[7] === '');
       check('the CSV has one row for each typed game without balls', scoreOnly.length === 4 && scoreOnly[0].slice(0, 7).join() === '2026-10-10,Other Lanes,,,Unknown,1,140'
-        && scoreOnly.every((f) => f.length === 20) && lines.every((l) => l.split(',').length >= 20), scoreOnly.map((f) => f.join()).join(' | '));
+        && scoreOnly.every((f) => f.length === 21) && lines[0].includes(',speed_mph,ball_used,tags,') && lines.every((l) => l.split(',').length >= 21), scoreOnly.map((f) => f.join()).join(' | '));
     }
 
     // Typed scores only, over two months and today, with goals: every screen still works.
@@ -1662,7 +1652,7 @@ async function run() {
     W.confirm = (m) => { asked = m; return true; };
 
     await nav('#/game/f1/f1g2');
-    check('the game screen shows What to log as five choices', D.querySelectorAll('#logLevel [data-log]').length === 5 && $('#logLevel [data-log="line"]').classList.contains('on')
+    check('the game screen shows What to log as four choices', D.querySelectorAll('#logLevel [data-log]').length === 4 && $('#logLevel [data-log="line"]').classList.contains('on')
       && text('.shot-head h2') === 'Frame 3 · Ball 1', text('.shot-head h2'));
     check('a scoreboard box says which ball it is', $('.scoreboard button.box').getAttribute('aria-label') === 'Frame 1, ball 1: 9 pins'
       && $('.scoreboard [data-f="1"][data-s="1"]').getAttribute('aria-label') === 'Frame 2, ball 2: spare', $('.scoreboard button.box').getAttribute('aria-label'));
@@ -1686,6 +1676,18 @@ async function run() {
     await click('[data-log="line"]');
     check('back to Feet & arrow: your last line again, pins still tapped', lineRow() === '18 12' && pinUp(10) && !$('#more'), lineRow());
     await click('[data-log="all"]');
+    // More details: each item in plain words, then a line for bowlers past the basics.
+    check('More details explains each item twice', D.querySelectorAll('#moreBody .further').length === 5 && text('#hitDesc') === 'Where the ball hit the pins.'
+      && text('#hitMore').startsWith('Going further: The hit tells you which way to move') && text('#moreSub') === 'optional', text('#hitMore'));
+    await click('[data-hit="light"]');
+    check('Pin hit says what the hit means, and what to do about it', text('#hitDesc').startsWith('Barely touched the head pin') && text('#hitMore').includes('move your feet 2 boards toward your bowling-hand side'), text('#hitMore'));
+    check('How it felt has the new tags, and its own (i)', D.querySelectorAll('#moreBody [data-tag]').length === 11 && !!$('#moreBody [data-tag="Pulled it"]') && !!$('#moreBody .info[data-term="feel"]')
+      && !!$('#moreBody .info[data-term="whichBall"]'));
+    await click('#moreBody [data-tag="Pulled it"]');
+    await click('[data-ball="strike"]');
+    check('Which ball is picked, and said beside More details', $('[data-ball="strike"]').classList.contains('on') && !$('[data-ball="spare"]').classList.contains('on') && text('#moreSub') === 'optional · strike ball', text('#moreSub'));
+    $('#more').open = true;
+    stopAt('moredetails');
     // A speed outside the box's range isn't one.
     $('#speed').value = '100';
     $('#speed').dispatchEvent(new W.Event('input', { bubbles: true }));
@@ -1693,7 +1695,9 @@ async function run() {
     {
       const saved = JSON.parse(localStorage.getItem('bowltrack.v1')).sessions[0].games[1].frames[3][0];
       check('a ball speed out of range is not saved', saved.speed === undefined && saved.feet === 18 && saved.standing.join() === '10', JSON.stringify(saved));
+      check('the hit, the ball and the new tag are', saved.hit === 'light' && saved.spareBall === false && saved.tags.join() === 'Pulled it', JSON.stringify(saved));
     }
+    check('a spare ball doesn\'t take the first ball\'s choice', text('.shot-head h2') === 'Frame 4 · Ball 2' && text('#moreSub') === 'optional' && !$('[data-ball].on') && !$('#hitDesc'), text('#moreSub'));
 
     // The ball being entered waits while an earlier one is looked at or fixed.
     await tapPins([10]);
@@ -1725,6 +1729,15 @@ async function run() {
     check('the ball after it comes back without the pin that is down now', text('.shot-head h2') === 'Frame 4 · Ball 2' && !$('#pins .pin.up') && text('#saveBtn') === 'Save · Spare! /', text('#saveBtn'));
     await click('#saveBtn');
     check('and the frame is saved as it was entered', g(1).frames[3].map((s) => s.standing.join()).join('|') === '7|', JSON.stringify(g(1).frames[3]));
+    // Which ball carries over to the next first ball, and is only saved with Everything.
+    check('the next first ball starts on the ball you threw last', text('.shot-head h2') === 'Frame 5 · Ball 1' && $('[data-ball="strike"]').classList.contains('on') && text('#moreSub') === 'optional · strike ball', text('#moreSub'));
+    await click('[data-log="line"]');
+    await click('#saveBtn');
+    {
+      const saved = JSON.parse(localStorage.getItem('bowltrack.v1')).sessions[0].games[1].frames[4][0];
+      check('with Feet & arrow it isn\'t saved: nothing you can\'t see is', !('spareBall' in saved) && saved.feet != null, JSON.stringify(saved));
+    }
+    await click('[data-log="all"]');
 
     // Add details (review): what was copied is named, and a pin fix inside it can be cancelled.
     await nav('#/summary/f1/f1g1');
@@ -1761,29 +1774,22 @@ async function run() {
     check('from Home, a game in progress there is named', text('#scoreWhere').startsWith('Finishes game 2, in progress at Fix Lanes today (') && text('#scoreWhere').endsWith('balls logged).')
       && text('#scoreHint').startsWith('The '), text('#scoreWhere'));
 
-    // Score only from the session form: every game opens on the final-score box.
+    // What to log in Settings and on the session form: four choices, Score only gone.
     await nav('#/settings');
-    await click('#logCard [data-log="score"]');
-    check('Settings offers Score only', db().settings.log === 'score' && D.querySelectorAll('#logCard [data-log]').length === 5);
+    await click('#logCard [data-log="frames"]');
+    check('Settings offers four choices, without Score only', db().settings.log === 'frames' && D.querySelectorAll('#logCard [data-log]').length === 4 && !$('#logCard [data-log="score"]'));
     stopAt('logsettings');
     await nav('#/new');
-    check('the session form shows Score only picked', $('#logLevel [data-log="score"]').classList.contains('on'));
+    check('the session form shows Frame scores picked, and says what it asks for', $('#logLevel [data-log="frames"]').classList.contains('on') && text('#logHint').startsWith('Each ball by how many pins'), text('#logHint'));
     stopAt('logform');
-    $('#center').value = 'Score Lanes';
-    $('#sessionForm').requestSubmit();
-    await sleep(150);
-    const scoreSession = db().sessions.find((s) => s.center === 'Score Lanes');
-    check('starting a session with Score only opens the score box', W.location.hash === `#/score/${scoreSession.id}/${scoreSession.games[0].id}` && text('.topbar .t1') === 'Game 1 · final score'
-      && text('#scoreHint').startsWith('Counts toward') && !!$('#logLevel [data-log="score"].on'), `${W.location.hash} ${text('.topbar .t1')}`);
-    stopAt('scoreonly');
-    await typeScore(150);
-    await submitScore();
-    check('its summary follows', text('.final-score') === '150' && W.location.hash.startsWith('#/summary/'), W.location.hash);
-    await click('[data-act="another"]');
-    await sleep(120);
-    check('Another game opens the score box again', W.location.hash.startsWith(`#/score/${scoreSession.id}/`) && text('.topbar .t1') === 'Game 2 · final score', `${W.location.hash} ${text('.topbar .t1')}`);
-    await nav('#/');
-    check('Home says Score only under Bowl at', !$('#bowlAgain') || text('#bowlAgainInfo').includes('Score only'), text('#bowlAgainInfo'));
+    // A choice saved by the version that had Score only becomes Frame scores.
+    {
+      const old = db();
+      old.settings.log = 'score';
+      storage.restoreBackup(JSON.stringify(old));
+      await sleep(150);
+      check('a saved Score only becomes Frame scores', db().settings.log === 'frames', db().settings.log);
+    }
 
     // ---- A ball by its count: "Not sure which pins?" on the pin screens, and Frame scores ----
     storage.restoreBackup(JSON.stringify({ settings: { seenVersion: SW_VERSION }, sessions: [{ id: 'k1', date: today, center: 'Count Lanes', games: [{ id: 'k1g1', frames: [] }] }] }));
@@ -1797,7 +1803,7 @@ async function run() {
       await sleep(400);
     };
     await nav('#/game/k1/k1g1');
-    check('the pin screen offers the count for a ball you didn\'t see', D.querySelectorAll('#logLevel [data-log]').length === 5 && !!$('#pins .pin') && text('#byCount') === 'Not sure which pins? Enter the count');
+    check('the pin screen offers the count for a ball you didn\'t see', D.querySelectorAll('#logLevel [data-log]').length === 4 && !!$('#pins .pin') && text('#byCount') === 'Not sure which pins? Enter the count');
     await click('#byCount');
     check('it shows a keypad instead of the pins, a strike picked like an untouched rack', !!$('#countPad') && !$('#pins .pin') && keys() === 11 && $('#countPad [data-count="10"]').classList.contains('on')
       && text('#saveBtn') === 'Save · Strike! X' && !!$('#byPins') && !!$('#lineCard') && text('#pinsCard h3') === 'Pins knocked down', `${keys()} ${text('#saveBtn')}`);
@@ -1810,13 +1816,23 @@ async function run() {
     await click('#countPad [data-count="7"]');
     await click('#saveBtn');
     check('the ball is saved by its count: 3 pins left, which ones unknown, the line kept out of nothing', k().frames[0][0].standing.length === 3 && k().frames[0][0].unknown === true, JSON.stringify(k().frames[0][0]));
-    check('the next ball can only be by count, and says why', text('.shot-head h2') === 'Frame 1 · Ball 2' && text('.shot-head .pill') === '3 pins to pick up' && keys() === 4 && !$('#byPins')
-      && !!$('#countWhy') && !$('#aim') && text('#countPad .wide') === '/ · Spare', `${text('.shot-head h2')} ${keys()}`);
-    await click('#countPad [data-count="2"]');
-    check('a miss by count shows the Missed row', text('#saveBtn') === 'Save · 2 pins' && !$('#missRow').hidden);
+    // The next ball is back on the pins: any of the ten can be standing, three at most.
+    check('after a ball by count, the pin screen still shows the pins', text('.shot-head h2') === 'Frame 1 · Ball 2' && text('.shot-head .pill') === '3 pins to pick up' && !$('#countPad')
+      && D.querySelectorAll('#pins .pin:not(.gone)').length === 10 && text('#seenWhy').includes('3 at most') && !$('#allUp') && !$('#aim') && !!$('#byCount')
+      && text('#saveBtn') === 'Save · Spare! /', `${text('.shot-head h2')} ${text('#saveBtn')}`);
+    stopAt('pinsaftercount');
+    await tapPins([4, 7, 9, 10]);
+    check('more pins than were left can\'t be saved', $('#saveBtn').disabled && text('#saveBtn') === 'Only 3 pins were left', text('#saveBtn'));
+    await tapPins([4, 7, 9]);
+    check('one pin left of the three: 2 down, and the Missed row shows', !$('#saveBtn').disabled && text('#saveBtn') === 'Save · 2 pins' && !$('#missRow').hidden, text('#saveBtn'));
     await click('#saveBtn');
-    check('its 1 pin left is unknown too, and the next frame is back on the pins', k().frames[0][1].standing.length === 1 && k().frames[0][1].unknown === true && k().score === 9
-      && text('.shot-head h2') === 'Frame 2 · Ball 1' && !!$('#pins .pin') && !!$('#byCount'), JSON.stringify(k().frames[0][1]));
+    check('it is saved with its real pin, and the ball before now counts it among its three', k().frames[0][1].standing.join() === '10' && !k().frames[0][1].unknown
+      && k().frames[0][0].standing.join() === '1,2,10' && k().frames[0][0].unknown === true && k().score === 9, JSON.stringify(k().frames[0]));
+    check('the next frame is on the pins', text('.shot-head h2') === 'Frame 2 · Ball 1' && !!$('#pins .pin') && !!$('#byCount') && !!$('#allUp'), text('.shot-head h2'));
+    // The link still gives the keypad for a ball after a count, with the way back to the pins.
+    await click('#byCount');
+    check('the count is still on offer, with the way back', keys() === 11 && !!$('#byPins'));
+    await click('#byPins');
 
     // Frame scores: every ball is one tap.
     await click('[data-log="frames"]');
@@ -1838,7 +1854,8 @@ async function run() {
     await sleep(100);
     check('the game ends on its summary with the right score', W.location.hash === '#/summary/k1/k1g1' && text('.final-score') === '247' && k().done && !!$('.scoreboard'), `${W.location.hash} ${text('.final-score')}`);
     check('a ball by count says how many pins it left, not which', text('.frames-review .fr:first-child .shot-row:first-child .shot-info').startsWith('Left 3 pins')
-      && !$('.frames-review .fr:first-child .mini-pins') && !$('.frames-review .fr:first-child a[href^="#/practice"]') && !$('.frames-review .tag-split'), text('.frames-review .fr:first-child'));
+      && !$('.frames-review .fr:first-child .shot-row:first-child .mini-pins') && !$('.frames-review .fr:first-child a[href^="#/practice"]') && !$('.frames-review .tag-split')
+      && text('.frames-review .fr:first-child .shot-row:nth-child(2) .shot-info').startsWith('Left 10') && !!$('.frames-review .fr:first-child .shot-row:nth-child(2) .mini-pins'), text('.frames-review .fr:first-child'));
     check('its strikes, spares and open frames count', text('.tiles .tile:first-child .tv') === '10' && text('.tiles .tile:nth-child(2) .tv') === '0/2' && text('.tiles .tile:nth-child(3) .tv') === '2', text('.tiles'));
     stopAt('countsummary');
     await nav('#/stats');
@@ -1854,13 +1871,21 @@ async function run() {
     await click('#byPins');
     await tapPins([4, 7, 10]);
     await click('[data-act="saveEdit"]');
-    check('the ball after it is asked again, on the pins now', text('.shot-head h2') === 'Editing · Frame 1 · Ball 2' && !!$('#fixInfo') && D.querySelectorAll('#pins .pin:not(.gone)').length === 3, text('.shot-head h2'));
-    await tapPins([10]);
+    await sleep(80);
+    check('both balls now have their pins, the second one kept as it was', W.location.hash === '#/summary/k1/k1g1' && k().frames[0].map((s) => s.standing.join('-')).join('|') === '4-7-10|10'
+      && !k().frames[0].some((s) => s.unknown) && k().score === 247, JSON.stringify(k().frames[0]));
+    // Frame 3 was 9 then a miss, both by count. Saying which pin the miss left says it for the 9 too.
+    await nav('#/edit/k1/k1g1/2/1');
+    check('a second ball by count can go back to the pins too', !!$('#countPad') && $('#countPad [data-count="0"]').classList.contains('on') && !!$('#byPins'));
+    await click('#byPins');
+    check('any pin can be the one left', D.querySelectorAll('#pins .pin:not(.gone)').length === 10 && text('#seenWhy').includes('1 at most'), text('#seenWhy'));
+    await tapPins([6]);
     await click('[data-act="saveEdit"]');
-    check('both balls now have their pins', k().frames[0].map((s) => s.standing.join('-')).join('|') === '4-7-10|10' && !k().frames[0].some((s) => s.unknown) && k().score === 247, JSON.stringify(k().frames[0]));
+    await sleep(80);
+    check('nothing fell, so the ball before gets its pin as well', k().frames[2].map((s) => s.standing.join('-')).join('|') === '6|6' && !k().frames[2].some((s) => s.unknown) && k().score === 247, JSON.stringify(k().frames[2]));
     await nav('#/stats');
     await click('[data-subtab="spares"]');
-    check('and the leave shows up in Spares, as a split', !broke() && text('#leaves').includes('4-7-10'), text('#leaves').slice(0, 120));
+    check('and the leaves show up in Spares', !broke() && text('#leaves').includes('4-7-10') && !text('#leaves').includes('entered by their count'), text('#leaves').slice(0, 120));
     await click('[data-subtab="overview"]');
   }
 }

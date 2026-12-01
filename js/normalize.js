@@ -28,16 +28,17 @@ function freshId(id, seen) {
   return out;
 }
 
-// `fromUnknown`: the pins it was thrown at are stand-ins (the ball before it was entered by
-// its count), so what it left is unknown too. Otherwise `unknown` is kept only where it means
-// something: some pins down, some left. A strike, a spare and "all still up" are known exactly.
+// `unknown` (entered by its count) is kept only where it means something: pins left, and not
+// all of a known rack. A strike, a spare and "all still up" are known exactly, unless the pins
+// it was thrown at were stand-ins themselves (`fromUnknown`: the ball before it was entered by
+// its count). A ball after such a one can still have its own pins: they were seen.
 function normShot(raw, before, fromUnknown = false) {
   const r = isObj(raw) ? raw : {};
   const allowed = new Set(before);
   const standing = [...new Set(Array.isArray(r.standing) ? r.standing : [])]
     .filter((p) => allowed.has(p))
     .sort((a, b) => a - b);
-  const unknown = standing.length > 0 && (fromUnknown || (r.unknown === true && standing.length < before.length));
+  const unknown = r.unknown === true && standing.length > 0 && (fromUnknown || standing.length < before.length);
   return {
     standing,
     ...(unknown ? { unknown: true } : {}),
@@ -46,6 +47,8 @@ function normShot(raw, before, fromUnknown = false) {
     breakpoint: int(r.breakpoint, 1, 39),
     hit: HIT_KEYS.has(r.hit) ? r.hit : null,
     speed: num(r.speed, 0, 40),
+    // Thrown with the spare ball (true) or the strike ball (false), when that was logged.
+    ...(typeof r.spareBall === 'boolean' ? { spareBall: r.spareBall } : {}),
     tags: Array.isArray(r.tags) ? r.tags.filter((t) => typeof t === 'string').slice(0, 12).map((t) => t.slice(0, 40)) : [],
     note: text(r.note, 200),
   };
@@ -172,7 +175,7 @@ function normLeague(raw) {
 // The database as JSON, without a ball's empty details (no feet, no tags, no note...): about 60%
 // smaller, which keeps years of games well inside the browser's storage limit. normalizeDB
 // fills them back in when the data is read.
-const SHOT_DETAILS = new Set(['feet', 'target', 'breakpoint', 'hit', 'speed', 'tags', 'note']);
+const SHOT_DETAILS = new Set(['feet', 'target', 'breakpoint', 'hit', 'speed', 'spareBall', 'tags', 'note']);
 function leaveOutEmpty(key, value) {
   const empty = value === null || value === '' || (Array.isArray(value) && value.length === 0);
   return empty && SHOT_DETAILS.has(key) && Array.isArray(this.standing) ? undefined : value;
@@ -201,7 +204,8 @@ export function normalizeDB(data) {
       skin: SKINS.includes(s.skin) ? s.skin : SKINS[0],
       seenVersion: typeof s.seenVersion === 'string' && /^v[\w-]{1,30}$/.test(s.seenVersion) ? s.seenVersion : null,
       // Older versions had quick mode on or off: on becomes Pins only, off the Feet & arrow default.
-      log: LOG_LEVELS.some((l) => l.key === s.log) ? s.log : s.quick === true ? 'pins' : 'line',
+      // Score only was a choice for one version: Frame scores is the nearest one now.
+      log: LOG_LEVELS.some((l) => l.key === s.log) ? s.log : s.log === 'score' ? 'frames' : s.quick === true ? 'pins' : 'line',
       speedUnit: s.speedUnit === 'mph' ? 'mph' : 'kph',
       goals: normGoals(s.goals, gameIds),
       league: normLeague(s.league),

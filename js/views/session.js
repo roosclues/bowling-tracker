@@ -16,7 +16,6 @@ const OILS = ['Unknown', 'House shot', 'Sport / league pattern', 'Dry lanes', 'O
 
 // Under the form's What to log choices: what the picked one asks for.
 const logHint = (level) => ({
-  score: 'Just each game\'s final score, typed when the game is over. It counts toward your average, high game and series. You can switch during the game.',
   frames: 'Each ball by how many pins it knocked down (X, 9, /), one tap a ball. Your score, strikes and spares count; which pins you leave isn\'t recorded. You can switch during the game.',
 }[level] ?? 'Your score and spares always count. Feet and arrow carry over from ball to ball, so you only change them when you move. You can switch during the game.');
 

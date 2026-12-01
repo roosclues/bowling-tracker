@@ -10,12 +10,12 @@
 // for the balls the frame now needs, and is saved in one go once the frame is complete.
 
 import { db, save, findSession, findGame, refreshScore, stampReachedGoals, unstampGoals } from '../storage.js';
-import { nextShot, pinsBefore, isFreshRack, scoreGame, frameDone, repairFrame, countShot, leaveUnknown } from '../scoring.js';
+import { nextShot, pinsBefore, isFreshRack, scoreGame, frameDone, repairFrame, countShot, leaveUnknown, withSeen } from '../scoring.js';
 import { strikeLineFor, spareAimFor } from '../stats.js';
 import { mountLane } from '../lane.js';
 import { mountPins } from '../pins.js';
 import { scoreboardHTML } from '../scoreboard.js';
-import { HITS, TAG, TAGS, infoButton, logLabel } from '../terms.js';
+import { HITS, HIT_HINT, TAG, TAGS, infoButton, logLabel } from '../terms.js';
 import { topbar, icon, aimHTML, logChips } from '../ui.js';
 import { buzz, celebrate } from '../device.js';
 import { esc, toast, go, plural, tapGuard, toSpeedUnit, fromSpeedUnit, SPEED_UNITS } from '../util.js';
@@ -44,14 +44,6 @@ export function resetEntry() {
   draft = null;
   undone = [];
   stash = null;
-}
-
-// A game is reopened to enter its balls: with What to log on Score only the ball screen would
-// hand over to the final-score box, so it goes to Pins only, and says so. The caller saves.
-export function logBalls() {
-  if (db.settings.log !== 'score') return;
-  db.settings.log = 'pins';
-  toast(`What to log: ${logLabel('pins')}`);
 }
 
 // Balls in `game` without feet or arrow, in order, starting at position `from`.
@@ -116,6 +108,7 @@ function draftFrom(shot, key, restored = false) {
     breakpoint: shot?.breakpoint ?? null,
     hit: shot?.hit ?? null,
     speed: shot?.speed ?? null,
+    spareBall: shot?.spareBall ?? null, // thrown with the spare ball (true) or the strike ball (false)
     tags: [...(shot?.tags ?? [])],
     note: shot?.note ?? '',
     lineOpen: false, // a carried-over line shows as one row until Change opens the lane
@@ -125,19 +118,20 @@ function draftFrom(shot, key, restored = false) {
 
 // What to log changed under a new ball: what the new choice still shows stays as you set it,
 // and what it hides is cleared, so nothing you can't see is saved. Frame scores and Pins only
-// hide the line and every detail; Feet & arrow hides the breakpoint, pin hit, speed, feel and
-// note (a spare ball keeps which way it missed). Empty feet and arrow start from your last
-// line again.
+// hide the line and every detail; Feet & arrow hides the breakpoint, pin hit, which ball,
+// speed, feel and note (a spare ball keeps which way it missed). Empty feet and arrow start
+// from your last line again, and with Everything an unset "which ball" from your last ball.
 function relevel(d, level, fresh, available) {
   if (level === 'pins' || level === 'frames') {
-    Object.assign(d, { feet: null, target: null, breakpoint: null, hit: null, speed: null, tags: [], note: '' });
+    Object.assign(d, { feet: null, target: null, breakpoint: null, hit: null, speed: null, spareBall: null, tags: [], note: '' });
   } else {
-    if (level === 'line') Object.assign(d, { breakpoint: null, hit: null, speed: null, note: '', tags: fresh ? [] : d.tags.filter(isMissed) });
+    if (level === 'line') Object.assign(d, { breakpoint: null, hit: null, speed: null, spareBall: null, note: '', tags: fresh ? [] : d.tags.filter(isMissed) });
     if (d.feet == null && d.target == null) {
       const carry = newDraft(d.key, fresh, available);
       d.feet = carry.feet;
       d.target = carry.target;
     }
+    if (level === 'all') d.spareBall ??= lastSpareBall(fresh);
   }
   d.level = level;
   d.lineOpen = false;
@@ -156,7 +150,8 @@ function newDraft(key, fresh, available, fromUnknown = false) {
   if (!carry && !fresh) {
     carry = (!fromUnknown && strikeLineFor(db.sessions) && spareAimFor(available, db.sessions, db.practice, db.settings.hand)) || lastLine(fresh, leave);
   }
-  return draftFrom({ feet: carry?.feet, target: carry?.target }, key);
+  // Which ball is only asked with Everything, so it only carries over there.
+  return draftFrom({ feet: carry?.feet, target: carry?.target, spareBall: db.settings.log === 'all' ? lastSpareBall(fresh) : null }, key);
 }
 
 // `count`: the ball is entered by its count, { available, fromUnknown }: it gets that many
@@ -170,6 +165,7 @@ function shotFromDraft(d, fresh, count = null) {
     breakpoint: d.breakpoint,
     hit: fresh ? d.hit : null,
     speed: d.speed,
+    spareBall: d.spareBall,
     // A spare that was made didn't miss either way.
     tags: !fresh && pins.standing.length === 0 ? d.tags.filter((t) => !isMissed(t)) : d.tags,
     note: d.note.trim(),
@@ -181,32 +177,76 @@ function speedValue(mph) {
   return mph == null ? '' : String(+toSpeedUnit(mph, db.settings.speedUnit).toFixed(1));
 }
 
+// The coach's second line under an item: the next step for someone past the basics.
+const further = (text, id = '') => `<p class="hint further"${id ? ` id="${id}"` : ''}><strong>Going further:</strong> <span>${text}</span></p>`;
+// The two lines under Pin hit follow the hit that's picked.
+const hitHint = (key) => HITS.find((h) => h.key === key) ?? HIT_HINT;
+// Which ball: [value saved as shot.spareBall, label].
+const BALLS = [[false, 'Strike ball'], [true, 'Spare ball']];
+// Beside "More details" while it's folded: the ball carried over from your last one is saved
+// with this ball, so it's said there rather than saved unseen.
+const moreSub = (d) => (d.spareBall == null ? 'optional' : `optional · ${d.spareBall ? 'spare ball' : 'strike ball'}`);
+
+// More details (What to log: Everything). Each item says what it is in plain words, then one
+// line for bowlers past the basics; the (i) buttons open the longer version.
 function moreHTML(d, fresh) {
   const unit = db.settings.speedUnit;
+  const tight = unit === 'mph' ? '0.5 mph' : '1 km/h';
   const hits = fresh ? `
     <div class="field">
       <label>Pin hit ${infoButton('hit')}</label>
       <div class="seg wrap" role="group" aria-label="Pin hit">
         ${HITS.map((h) => `<button type="button" class="chip${d.hit === h.key ? ' on' : ''}" data-hit="${h.key}" aria-pressed="${d.hit === h.key}">${h.label}</button>`).join('')}
       </div>
-      <p class="hint" id="hitDesc">${d.hit ? HITS.find((h) => h.key === d.hit).desc : 'Where the ball hit the pins.'}</p>
+      <p class="hint" id="hitDesc">${hitHint(d.hit).desc}</p>
+      ${further(hitHint(d.hit).more, 'hitMore')}
     </div>` : '';
   return `
     ${hits}
     <div class="field">
-      <label for="speed">Ball speed (${SPEED_UNITS[unit]}) ${infoButton('speed')}</label>
-      <input id="speed" type="number" inputmode="decimal" step="0.1" min="0" max="${unit === 'mph' ? 40 : 64}" placeholder="e.g. ${unit === 'mph' ? '15.2' : '24.5'}" value="${speedValue(d.speed)}">
+      <label>Which ball ${infoButton('whichBall')}</label>
+      <div class="seg" role="group" aria-label="Which ball">
+        ${BALLS.map(([spare, label]) => `<button type="button" class="chip${d.spareBall === spare ? ' on' : ''}" data-ball="${spare ? 'spare' : 'strike'}" aria-pressed="${d.spareBall === spare}">${label}</button>`).join('')}
+      </div>
+      <p class="hint">The ball you threw this shot with. It carries over, so you only tap it when you switch.</p>
+      ${further('A plastic spare ball goes straight whatever the oil does, so corner pins stop depending on the lane.')}
     </div>
     <div class="field">
-      <label>How it felt</label>
+      <label for="speed">Ball speed (${SPEED_UNITS[unit]}) ${infoButton('speed')}</label>
+      <input id="speed" type="number" inputmode="decimal" step="0.1" min="0" max="${unit === 'mph' ? 40 : 64}" placeholder="e.g. ${unit === 'mph' ? '15.2' : '24.5'}" value="${speedValue(d.speed)}">
+      <p class="hint">From the lane's screen, if it shows one. Steady matters more than fast.</p>
+      ${further(`Within ${tight} from ball to ball is a repeatable release. Slower late in a session usually means you're getting tired.`)}
+    </div>
+    <div class="field">
+      <label>How it felt ${infoButton('feel')}</label>
       <div class="seg wrap" role="group" aria-label="How it felt">
         ${TAGS.map((t) => `<button type="button" class="chip${d.tags.includes(t) ? ' on' : ''}" data-tag="${esc(t)}" aria-pressed="${d.tags.includes(t)}">${esc(t)}</button>`).join('')}
       </div>
+      <p class="hint">Tap what you noticed, right after the ball. One or two is plenty.</p>
+      ${further('Stats → Feel shows your strike rate with each: that\'s how you find the one habit worth fixing.')}
     </div>
     <div class="field">
       <label for="note">Note</label>
       <input id="note" type="text" maxlength="200" placeholder="Anything to remember" value="${esc(d.note)}">
+      ${further('Write the move you made and why. It\'s the first thing to read next time on this lane.')}
     </div>`;
+}
+
+// The ball your last ball of this kind (first ball, or spare ball) was thrown with, where
+// that was logged: true for the spare ball, false for the strike ball, else null.
+function lastSpareBall(fresh) {
+  for (let si = db.sessions.length - 1; si >= 0; si--) {
+    const games = db.sessions[si].games;
+    for (let gi = games.length - 1; gi >= 0; gi--) {
+      for (let f = 9; f >= 0; f--) {
+        const shots = games[gi].frames[f];
+        for (let s = shots.length - 1; s >= 0; s--) {
+          if (isFreshRack(shots, s) === fresh && typeof shots[s].spareBall === 'boolean') return shots[s].spareBall;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 // The control with the keyboard focus, as a selector that finds it again after a redraw.
@@ -272,20 +312,16 @@ function draw(root, sid, gid) {
     go(`#/summary/${sid}/${gid}`, { replace: true });
     return;
   }
-  // What to log is Score only: the next ball isn't asked for, the game's final score is.
-  if (!editing && db.settings.log === 'score') {
-    go(`#/score/${sid}/${gid}`, { replace: true });
-    return;
-  }
 
   const fix = fixing?.gid === gid ? fixing : null;
   const target = fix ? { frame: fix.frame, shot: fix.shots.length } : editing ?? pos;
   const shots = fix ? fix.shots : game.frames[target.frame];
   const available = pinsBefore(shots, target.shot);
   const fresh = isFreshRack(shots, target.shot);
-  // The ball before it was entered by its count: these pins are stand-ins, so this ball can
-  // only be entered by its count too.
+  // The ball before it was entered by its count: `available` holds stand-ins, the right number
+  // of pins but not the right ones. What may be standing is any pin that ball was thrown at.
   const fromUnknown = leaveUnknown(shots, target.shot);
+  const candidates = fromUnknown ? pinsBefore(shots, target.shot - 1) : available;
   const key =`${gid}:${target.frame}:${target.shot}:${fix ? 'fix' : editing ? 'edit' : 'new'}`;
   if (!draft || draft.key !== key) {
     const top = undone[undone.length - 1];
@@ -315,7 +351,7 @@ function draw(root, sid, gid) {
     if (stash?.key === key) stash = null;
     // The balls before it may have changed since (re-entered after Undo, or fixed): only pins
     // still standing can be left by this one.
-    if (!editing) for (const p of [...draft.standing]) if (!available.includes(p)) draft.standing.delete(p);
+    if (!editing) for (const p of [...draft.standing]) if (!candidates.includes(p)) draft.standing.delete(p);
   }
   // What to log changed since this new ball was started (here, or in Settings).
   if (!editing && !draft.restored && draft.level !== db.settings.log) relevel(draft, db.settings.log, fresh, available);
@@ -328,11 +364,16 @@ function draw(root, sid, gid) {
   const level = editing ? 'all' : db.settings.log;
   // Frame scores and Pins only ask for no line.
   const pinsOnly = level === 'pins' || level === 'frames';
-  // A ball by its count, on a keypad instead of the pins: every ball with Frame scores, a ball
-  // you chose it for ("Not sure which pins?"), and any ball thrown at pins that aren't known.
+  // A ball by its count, on a keypad instead of the pins: every ball with Frame scores, and a
+  // ball you chose it for ("Not sure which pins?"). Everywhere else the pins are shown, also
+  // after a ball entered by its count (`seenAfterCount`): any pin it was thrown at can be
+  // tapped, up to the number it left, and saving tells that ball which pins they were.
   const countOnly = level === 'frames';
-  const byCount = countOnly || fromUnknown || d.byCount;
-  if (byCount) d.down = Math.min(available.length, d.down ?? available.length - d.standing.size);
+  const byCount = countOnly || d.byCount;
+  const seenAfterCount = fromUnknown && !byCount;
+  const tooMany = () => seenAfterCount && d.standing.size > available.length;
+  const tooManyText = `Only ${plural(available.length, 'pin')} ${available.length === 1 ? 'was' : 'were'} left`;
+  if (byCount) d.down = Math.max(0, Math.min(available.length, d.down ?? available.length - d.standing.size));
   // With Frame scores there's nothing else to enter, so a tap on the keypad saves the ball.
   const tapSaves = countOnly;
   const pinsLeft = () => (byCount ? available.length - d.down : d.standing.size);
@@ -397,8 +438,9 @@ function draw(root, sid, gid) {
       <section class="card" id="pinsCard">
         <div class="card-h">
           <h3>${byCount ? 'Pins knocked down' : 'Pins left standing'}</h3>
-          ${!byCount ? `<button type="button" class="link" data-act="allup" id="allUp">${d.standing.size ? 'Clear' : 'All still up'}</button>`
-            : countOnly || fromUnknown ? '' : '<button type="button" class="link" data-act="bypins" id="byPins">Tap the pins instead</button>'}
+          ${byCount ? (countOnly ? '' : '<button type="button" class="link" data-act="bypins" id="byPins">Tap the pins instead</button>')
+            // After a count, "all still up" can't be tapped in one go: which pins isn't known.
+            : seenAfterCount ? '' : `<button type="button" class="link" data-act="allup" id="allUp">${d.standing.size ? 'Clear' : 'All still up'}</button>`}
         </div>
         ${byCount ? countPad() : '<div id="pins"></div>'}
         ${missRow ? `
@@ -408,10 +450,10 @@ function draw(root, sid, gid) {
             `<button type="button" class="chip${d.tags.includes(t) ? ' on' : ''}" data-tag="${esc(t)}" aria-pressed="${d.tags.includes(t)}" aria-label="${esc(t)}">${label}</button>`).join('')}</div>
         </div>` : ''}
         ${byCount
-          ? `${fromUnknown && !countOnly ? '<p class="hint center" id="countWhy">The ball before this was entered by its count, so this one is too.</p>' : ''}
-             ${tapSaves ? '<p class="hint center" id="countHint">One tap saves the ball. Undo takes it back.</p>'
+          ? `${tapSaves ? '<p class="hint center" id="countHint">One tap saves the ball. Undo takes it back.</p>'
                : editing && !fix ? '<p class="hint center">Fix the count if it\'s wrong: the score updates when you save.</p>' : ''}`
-          : `${editing && !fix ? '<p class="hint center">Fix the pins if they\'re wrong: the score updates when you save.</p>'
+          : `${seenAfterCount ? `<p class="hint center" id="seenWhy">The ball before was entered by its count: tap the pins standing now (${available.length} at most).</p>`
+              : editing && !fix ? '<p class="hint center">Fix the pins if they\'re wrong: the score updates when you save.</p>'
               : isNew && !editing ? '<p class="hint center">Tap the pins still standing. Nothing tapped = all knocked down.</p>' : ''}
              <p class="hint center"><button type="button" class="link" data-act="bycount" id="byCount">Not sure which pins? Enter the count</button></p>`}
       </section>
@@ -431,7 +473,7 @@ function draw(root, sid, gid) {
       </section>`}
       ${level === 'all' ? `
       <details class="card more" id="more" ${moreOpen ? 'open' : ''}>
-        <summary>More details <small>optional</small></summary>
+        <summary>More details <small id="moreSub">${moreSub(d)}</small></summary>
         <div id="moreBody">${moreHTML(d, fresh)}</div>
       </details>` : ''}
       ${editing ? '' : `
@@ -460,7 +502,10 @@ function draw(root, sid, gid) {
   function updateSaveLabel() {
     if (!saveBtn) return;
     const down = available.length - pinsLeft();
-    if (pinsLeft() === 0) saveBtn.textContent = fresh ? 'Save · Strike! X' : 'Save · Spare! /';
+    // More pins tapped than the ball before left: nothing to save yet.
+    saveBtn.disabled = tooMany();
+    if (tooMany()) saveBtn.textContent = tooManyText;
+    else if (pinsLeft() === 0) saveBtn.textContent = fresh ? 'Save · Strike! X' : 'Save · Spare! /';
     else if (down === 0) saveBtn.textContent = 'Save · 0 pins';
     else saveBtn.textContent = `Save · ${plural(down, 'pin')}`;
   }
@@ -490,14 +535,25 @@ function draw(root, sid, gid) {
   }
 
   const pins = byCount ? null : mountPins(root.querySelector('#pins'), {
-    available,
+    available: candidates,
     standing: d.standing,
     onChange: pinsChanged,
   });
+  // The pins seen after this ball were standing after the one before it too: that ball,
+  // entered by its count, takes them as its own (scoring.js withSeen).
+  const tellBallBefore = (list, shot) => {
+    if (seenAfterCount) list[target.shot - 1] = withSeen(list[target.shot - 1], shot.standing, candidates);
+  };
   // A ball goes into the game: the next one is asked for, or the game is over.
   const commit = () => {
+    if (tooMany()) {
+      toast(`${tooManyText} after the ball before: tap fewer pins.`);
+      return;
+    }
     const cleared = pinsLeft() === 0;
-    game.frames[target.frame].push(toShot());
+    const shot = toShot();
+    tellBallBefore(game.frames[target.frame], shot);
+    game.frames[target.frame].push(shot);
     refreshScore(game);
     if (undone[undone.length - 1]?.key === d.key) undone.pop();
     draft = null;
@@ -571,7 +627,20 @@ function draw(root, sid, gid) {
         b.classList.toggle('on', b.dataset.hit === d.hit);
         b.setAttribute('aria-pressed', String(b.dataset.hit === d.hit));
       });
-      root.querySelector('#hitDesc').textContent = d.hit ? HITS.find((h) => h.key === d.hit).desc : 'Where the ball hit the pins.';
+      root.querySelector('#hitDesc').textContent = hitHint(d.hit).desc;
+      root.querySelector('#hitMore span').textContent = hitHint(d.hit).more;
+      return;
+    }
+    if (el.dataset.ball) {
+      // Tap the picked one again to leave it unsaid.
+      const spare = el.dataset.ball === 'spare';
+      d.spareBall = d.spareBall === spare ? null : spare;
+      root.querySelectorAll('[data-ball]').forEach((b) => {
+        const on = d.spareBall === (b.dataset.ball === 'spare');
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      root.querySelector('#moreSub').textContent = moreSub(d);
       return;
     }
     if (el.dataset.tag) {
@@ -607,8 +676,7 @@ function draw(root, sid, gid) {
       db.settings.log = el.dataset.log;
       save();
       toast(`What to log: ${logLabel(db.settings.log)}`);
-      // Score only opens the final-score box; the others redraw this ball, keeping what the
-      // new choice still shows (relevel).
+      // This ball is drawn again, keeping what the new choice still shows (relevel).
       draw(root, sid, gid);
       return;
     }
@@ -701,8 +769,20 @@ function draw(root, sid, gid) {
       case 'saveNext': {
         const f = target.frame;
         const original = fix ? fix.original : game.frames[f];
+        if (tooMany()) {
+          toast(`${tooManyText} after the ball before: tap fewer pins.`);
+          return;
+        }
         const updated = toShot();
         const changed = fix ? [...fix.shots, updated] : original.map((s, i) => (i === target.shot ? updated : s));
+        tellBallBefore(changed, updated);
+        // The other way round: a ball changed by its count keeps the ball after it when that
+        // one's pins were seen and still fit, by taking them as its stand-ins.
+        const following = changed[target.shot + 1];
+        if (byCount && updated.unknown && following && !following.unknown && following.standing.length
+          && following.standing.length <= updated.standing.length && following.standing.every((p) => available.includes(p))) {
+          changed[target.shot] = withSeen(updated, following.standing, available);
+        }
         // A ball the fix asked for is new, so only a first change is checked against the frame as it was.
         const { shots: repaired } = repairFrame(f, changed, fix ? null : original);
         // The frame now needs another ball (and it isn't the frame being bowled): ask for it first.
@@ -783,7 +863,6 @@ export function reopenLastBall(game) {
       game.done = false;
       unstampGoals(game);
       refreshScore(game);
-      logBalls();
       save();
       undone = [{ key: `${game.id}:${f}:${game.frames[f].length}:new`, shot: removed }];
       draft = null;

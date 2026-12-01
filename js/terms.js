@@ -2,32 +2,49 @@
 
 import { MIRROR } from './spares.js';
 
+// Where a first ball hit the pins. `desc` says what it is in plain words; `more` is the coach's
+// next step for someone past the basics (shown under it as "Going further").
 export const HITS = [
-  { key: 'pocket', label: 'Pocket', desc: 'Perfect strike spot: between the 1 and 3 pins (1 and 2 if you bowl left-handed).' },
-  { key: 'high', label: 'High', desc: 'Hit too much of the head pin (the 1 pin), too far to the far side. Often leaves splits.' },
-  { key: 'light', label: 'Light', desc: 'Barely touched the head pin, so the ball was too far toward your hand side. Often leaves the 10 pin (7 for lefties) or the 5 pin.' },
-  { key: 'brooklyn', label: 'Brooklyn', desc: 'Crossed over and hit the opposite pocket (1-2 for righties, 1-3 for lefties).' },
-  { key: 'missed', label: 'Missed 1 pin', desc: 'Missed the head pin completely but stayed on the lane.' },
-  { key: 'gutter', label: 'Gutter', desc: 'Ball fell into the gutter.' },
+  { key: 'pocket', label: 'Pocket', desc: 'Perfect strike spot: between the 1 and 3 pins (1 and 2 if you bowl left-handed).',
+    more: 'A pocket hit that leaves a corner pin is about angle and energy, not aim. Stats → First ball shows what your pocket hits leave, and what to change.' },
+  { key: 'high', label: 'High', desc: 'Hit too much of the head pin (the 1 pin), too far to the far side. Often leaves splits.',
+    more: 'The ball hooked too early or too much. Keep your arrow and move your feet 2 boards away from your bowling-hand side, or add a little speed.' },
+  { key: 'light', label: 'Light', desc: 'Barely touched the head pin, so the ball was too far toward your hand side. Often leaves the 10 pin (7 for lefties) or the 5 pin.',
+    more: 'The ball didn\'t finish. Keep your arrow and move your feet 2 boards toward your bowling-hand side, or take a little speed off.' },
+  { key: 'brooklyn', label: 'Brooklyn', desc: 'Crossed over and hit the opposite pocket (1-2 for righties, 1-3 for lefties).',
+    more: 'Usually a ball pulled across your body, sometimes far too much hook. Check that it rolled over your arrow before you move anything.' },
+  { key: 'missed', label: 'Missed 1 pin', desc: 'Missed the head pin completely but stayed on the lane.',
+    more: 'This is a miss at the arrows, not a lane problem. Same feet, same arrow, and watch the ball roll over it.' },
+  { key: 'gutter', label: 'Gutter', desc: 'Ball fell into the gutter.',
+    more: 'Mostly a ball dropped or pulled at the release. One slow, smooth swing fixes more than any move on the lane.' },
 ];
+// Under Pin hit before one is picked.
+export const HIT_HINT = {
+  desc: 'Where the ball hit the pins.',
+  more: 'The hit tells you which way to move; the pins left standing tell you how the ball carried.',
+};
 
-// "How it felt" tags. Stats read some of them by name.
+// "How it felt" tags. Stats read some of them by name. In the order shown: where the ball
+// went, the delivery, then your head.
 export const TAG = {
   hitArrow: 'Hit my arrow',
   missedLeft: 'Missed left',
   missedRight: 'Missed right',
-  rushed: 'Rushed',
-  late: 'Late release',
   goodRelease: 'Good release',
   smooth: 'Felt smooth',
+  rushed: 'Rushed',
+  late: 'Late release',
+  dropped: 'Dropped it early',
+  pulled: 'Pulled it',
+  offBalance: 'Off balance',
+  pressure: 'Under pressure',
 };
 export const TAGS = Object.values(TAG);
 
-// What the game screen asks for (Settings, the session form and the game screen): with Score
-// only just the game's final score, with Frame scores each ball's pin count, and from Pins only
-// up which pins were left, and more. Feet & arrow is the default.
+// What the game screen asks for (Settings, the session form and the game screen): with Frame
+// scores each ball's pin count, and from Pins only up which pins were left, and more.
+// Feet & arrow is the default.
 export const LOG_LEVELS = [
-  { key: 'score', label: 'Score only' },
   { key: 'frames', label: 'Frame scores' },
   { key: 'pins', label: 'Pins only' },
   { key: 'line', label: 'Feet & arrow' },
@@ -57,7 +74,15 @@ export const GLOSSARY = {
   },
   hit: {
     title: 'Pin hit',
-    text: HITS.map((h) => `${h.label}: ${h.desc}`).join('\n\n'),
+    text: `Where your first ball met the pins. It's the quickest read of your line: the hit says which way to move, before the pins left say anything.\n\n${HITS.map((h) => `${h.label}: ${h.desc} ${h.more}`).join('\n\n')}`,
+  },
+  whichBall: {
+    title: 'Which ball',
+    text: 'The ball you threw this shot with: your strike ball (the one that hooks) or a spare ball.\n\nNew to this? Use one ball for everything and skip it.\n\nGoing further: a plastic spare ball barely hooks, so it goes where you point it whatever the oil is doing. Many experienced bowlers throw one at corner pins (the 7 and the 10) and at any single pin. Log it and Stats → Spares compares your spare rate with each ball.',
+  },
+  feel: {
+    title: 'How it felt',
+    text: 'What you noticed about the ball you just threw. Tap it right away, while you still feel it; one or two is plenty. Stats → Feel then shows your strike rate with each, which tells you the one habit worth fixing.\n\nHit my arrow, Missed left, Missed right: did the ball roll over the arrow you aimed at? Most bad shots are a missed arrow, not a wrong line.\n\nGood release, Felt smooth: the ball came off your hand cleanly and nothing was forced. Note these too: they show what your good shots have in common.\n\nRushed: your feet got to the line before your swing did. Slow your first step.\n\nLate release: you held on too long and the ball went up or was pulled across. Let it roll off your hand at the bottom of the swing.\n\nDropped it early: the ball left your hand before the line and landed short, with little hook. Usually a grip that is too loose, or bending at the waist instead of the knee.\n\nPulled it: your arm swung across your body, so the ball went to the far side of your arrow. Keep your swing close to your hip and follow through toward the target.\n\nOff balance: you fell away or took a step at the line. Hold your finish until the ball hits the pins.\n\nUnder pressure: a shot that mattered (the 10th frame, a string of strikes, a close match). It shows whether your nerves cost you pins.',
   },
   split: {
     title: 'Split',
@@ -105,7 +130,7 @@ export const GLOSSARY = {
   },
   speed: {
     title: 'Ball speed',
-    text: 'Many lane screens show speed after each shot, in km/h or mph (switch in Settings). Most bowlers are between 22 and 29 km/h (14 to 18 mph). Keeping it steady matters more than going fast.',
+    text: 'Many lane screens show speed after each shot, in km/h or mph (switch in Settings). Most bowlers are between 22 and 29 km/h (14 to 18 mph). Keeping it steady matters more than going fast.\n\nGoing further: speed and hook work against each other. A slower ball hooks earlier and more; a faster one skids further and hooks less. So when the ball starts hitting high as the lane dries, a little more speed does the same job as moving your feet. Within 1 km/h (about 0.5 mph) from ball to ball is a repeatable release; a speed that drops through a session usually means you are getting tired.',
   },
   oil: {
     title: 'Oil pattern',
@@ -121,7 +146,7 @@ export const GLOSSARY = {
   },
   log: {
     title: 'What to log',
-    text: 'Score only: no balls, just each game\'s final score when it\'s over. It counts toward your average, high game and series; strikes and spares aren\'t counted.\n\nFrame scores: each ball by how many pins it knocked down (X, 9, /), one tap a ball. Your score, strikes, spares and open frames all count; which pins you leave, and splits, aren\'t known for those balls. On the other choices, "Not sure which pins?" under the pins does the same for one ball.\n\nPins only: just the pins left standing. Quickest, for busy league nights. Your score and spare stats still count; line stats only use balls with a line recorded.\n\nFeet & arrow: the pins, plus the board your feet started on and the arrow the ball rolled over. They carry over from your last ball, so you only change them when you move.\n\nEverything: also the breakpoint, pin hit, ball speed and how it felt, for the stats that use them.\n\nAnything you skip can be filled in from the game summary afterwards.',
+    text: 'Frame scores: each ball by how many pins it knocked down (X, 9, /), one tap a ball. Your score, strikes, spares and open frames all count; which pins you leave, and splits, aren\'t known for those balls. On the other choices, "Not sure which pins?" under the pins does the same for one ball.\n\nPins only: just the pins left standing. Quickest, for busy league nights. Your score and spare stats still count; line stats only use balls with a line recorded.\n\nFeet & arrow: the pins, plus the board your feet started on and the arrow the ball rolled over. They carry over from your last ball, so you only change them when you move.\n\nEverything: also the breakpoint, pin hit, which ball, ball speed and how it felt, for the stats that use them.\n\nAnything you skip can be filled in from the game summary afterwards.',
   },
   followMiss: {
     title: 'Move your feet the way you missed',

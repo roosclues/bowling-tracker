@@ -1,6 +1,4 @@
-// A game's final score, typed in: for a game that isn't logged ball by ball.
-// - With What to log on Score only, the game screen hands over to this one
-//   (#/score/<sid>/<gid>); the What to log chips here lead back to the balls.
+// A game's final score, typed in: for a game that wasn't logged ball by ball.
 // - "Add a score" on Home (#/score: the score goes into the session on that date at that
 //   center, or starts one) and on a session (#/score/<sid>) adds a game afterwards. A game in
 //   progress there is finished rather than left open beside the new one, and the screen says so.
@@ -10,8 +8,7 @@
 
 import { db, save, findSession, findGame, newGame, addSession, sessionOn, setTypedScore, requestPersist } from '../storage.js';
 import { scoreGame, maxScore } from '../scoring.js';
-import { infoButton, logLabel } from '../terms.js';
-import { topbar, icon, logChips } from '../ui.js';
+import { topbar, icon } from '../ui.js';
 import { esc, todayISO, fmtDate, go, toast, plural, tapGuard } from '../util.js';
 
 const once = tapGuard(); // one game per tap
@@ -38,13 +35,6 @@ export function render(root, sid, gid) {
   }
 
   const changing = game?.typed != null;
-  // Opened for the game being bowled: What to log sits here too, to go back to the balls.
-  const bowling = !!gid && !changing;
-  // That only happens with What to log on Score only; with another choice the balls are asked for.
-  if (bowling && db.settings.log !== 'score') {
-    go(`#/game/${sid}/${gid}`, { replace: true });
-    return;
-  }
   const last = db.settings.last ?? {};
   const leagueOn = db.settings.league.on;
   const today = todayISO();
@@ -88,11 +78,6 @@ export function render(root, sid, gid) {
       <p class="hint center" id="scoreWhere" aria-live="polite"></p>`}
       <button class="btn primary block big" type="submit" id="saveScore">${icon('check')} Save score</button>
       ${changing ? '' : `<button class="btn block" type="button" data-act="another" id="saveScoreMore">${icon('plus', 20)} Save · add another game</button>`}
-      ${bowling ? `
-      <div class="field log-level" id="logLevel">
-        <label>What to log ${infoButton('log')}</label>
-        <div class="seg full log-chips" role="group" aria-label="What to log">${logChips('score')}</div>
-      </div>` : ''}
     </form>`;
 
   const input = root.querySelector('#finalScore');
@@ -199,15 +184,6 @@ export function render(root, sid, gid) {
     if (changing && e.target.closest('.tb-back')) {
       e.preventDefault();
       go(back, { replace: true });
-      return;
-    }
-    // Another What to log choice: back to this game's balls.
-    const log = e.target.closest('[data-log]')?.dataset.log;
-    if (log && log !== 'score') {
-      db.settings.log = log;
-      save();
-      toast(`What to log: ${logLabel(log)}`);
-      go(`#/game/${sid}/${gid}`, { replace: true });
       return;
     }
     if (e.target.closest('[data-act="another"]')) saveScore(true);

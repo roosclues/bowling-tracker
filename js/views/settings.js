@@ -114,7 +114,7 @@ export function render(root) {
 
       <section class="card" id="logCard">
         <div class="card-h"><h3>What to log</h3>${infoButton('log')}</div>
-        <p class="hint">What the game screen asks for: the final score only, each ball's pin count, or the pins themselves and more. Anything you skip can be filled in from the game summary.</p>
+        <p class="hint">What the game screen asks for on each ball: just its pin count, or the pins themselves and more. Anything you skip can be filled in from the game summary.</p>
         <div class="seg full log-chips">${logChips(db.settings.log)}</div>
       </section>
 

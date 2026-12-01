@@ -11,6 +11,17 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261201-1036',
+    title: 'A coach in More details, and pins after a count',
+    items: [
+      'More details (What to log: Everything) now explains each item twice: once in plain words, and once as "Going further" for when you\'re past the basics. Pin hit tells you which way to move for the hit you pick. The (i) buttons open the longer version.',
+      'New in More details: Which ball. Tap Strike ball or Spare ball; it carries over, so you only tap it when you switch. With a few spares logged for each, Stats → Spares compares your spare rate with the two.',
+      'How it felt has four more tags: Dropped it early, Pulled it, Off balance and Under pressure. Tap (i) next to it to read what each one means and what to do about it.',
+      'Pins only, Feet & arrow and Everything now always show the pins. After a ball entered by its count, you tap the pins still standing, and the app works out the rest. If nothing fell, the ball before gets its pins too.',
+      'Score only is gone from What to log: Frame scores does the same job in one tap a ball and keeps your strikes and spares. If you had picked Score only, you are on Frame scores now. "Add a score" on Home and on a session is still there for a game you never logged.',
+    ],
+  },
+  {
     version: 'v20261201-0319',
     title: 'Frame scores and Score only: log a game without tapping pins',
     items: [

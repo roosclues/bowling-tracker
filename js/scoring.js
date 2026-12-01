@@ -46,6 +46,18 @@ export function leaveUnknown(shots, shotIndex) {
   return shotIndex > 0 && !!shots[shotIndex - 1].unknown;
 }
 
+// A ball entered by its count (`prev`), once the pins standing after the NEXT ball were seen:
+// those were standing after it too, so its stand-ins become them, filled up to its count from
+// the other pins it was thrown at (`before`). If the next ball knocked nothing down, every
+// pin it left is known and it isn't unknown any more.
+export function withSeen(prev, seen, before) {
+  const keep = new Set(seen);
+  const fill = before.filter((p) => !keep.has(p)).slice(0, Math.max(0, prev.standing.length - seen.length));
+  const { unknown, ...rest } = prev;
+  const standing = [...seen, ...fill].sort((a, b) => a - b);
+  return seen.length >= prev.standing.length ? { ...rest, standing } : { ...rest, standing, unknown: true };
+}
+
 export function knocked(shots) {
   return shots.map((s, i) => pinsBefore(shots, i).length - s.standing.length);
 }
