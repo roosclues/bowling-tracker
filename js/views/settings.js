@@ -1,4 +1,5 @@
-// Settings: handedness, speed unit, what to log, theme, backup/restore, CSV export, storage info.
+// Settings: handedness, your balls, speed unit, what to log, league, theme, backup/restore, CSV
+// export, storage info.
 
 import {
   db, save, downloadBackup, restoreBackup, canUndoRestore, undoRestore, exportCSV, canShareFiles, wipeAll, requestPersist,
@@ -8,6 +9,7 @@ import { topbar, icon, logChips } from '../ui.js';
 import { APP_VERSION, versionDate } from '../version.js';
 import { fmtDate, toast, go, plural, SPEED_UNITS, esc } from '../util.js';
 import { leagueStanding, LEAGUE_MIN_GAMES, LEAGUE_ESTABLISH } from '../league.js';
+import { activeBalls, careReminders } from '../balls.js';
 
 const LEAGUE_PCTS = [80, 90, 100];
 
@@ -55,6 +57,21 @@ function leagueCard() {
       </section>`;
 }
 
+// Your balls in one line, any care that's due, and the way to the My balls screen.
+function ballsCard() {
+  const mine = activeBalls(db.balls);
+  const due = careReminders(db.balls, db.sessions);
+  return `
+      <section class="card" id="ballsCard">
+        <h3>My balls</h3>
+        <p class="hint">${mine.length
+          ? esc(mine.map((b) => b.name).join(', '))
+          : 'Save the balls you own: pick one with a tap when you bowl, compare them in Stats, and get a reminder when one needs care.'}</p>
+        ${due.length ? `<p class="hint ball-due" id="ballsDue">${due.map((x) => `${esc(x.ball.name)}: ${x.care.map((c) => c.label.toLowerCase()).join(' and ')} due`).join('<br>')}</p>` : ''}
+        <a class="btn block" href="#/balls">${icon('ball', 20)} ${db.balls.length ? 'Manage my balls' : 'Add your balls'}</a>
+      </section>`;
+}
+
 // Ask the service worker to look for a newer version now. If one exists it downloads in the
 // background, and app.js shows "App updated" once it's ready.
 async function checkForUpdate(btn) {
@@ -70,9 +87,9 @@ async function checkForUpdate(btn) {
   btn.disabled = true;
   try {
     await reg.update();
-    toast(reg.installing || reg.waiting
-      ? 'A new version is downloading…'
-      : `You're on the latest version (${APP_VERSION}).`);
+    // A download in progress stays on screen until "App updated" (app.js) replaces it.
+    if (reg.installing || reg.waiting) toast('A new version is downloading…', { sticky: true });
+    else toast(`You're on the latest version (${APP_VERSION}).`);
   } catch {
     toast("Couldn't check for updates right now. Try again later.");
   } finally {
@@ -94,6 +111,7 @@ export function render(root) {
   root.innerHTML = `
     ${topbar({ title: 'Settings' })}
     <div class="page">
+      <h2 class="section">Bowling</h2>
       <section class="card">
         <h3>Bowling hand</h3>
         <p class="hint">Boards are counted from your bowling-hand side, so this flips the lane picture.</p>
@@ -102,6 +120,8 @@ export function render(root) {
           <button type="button" class="chip${db.settings.hand === 'L' ? ' on' : ''}" data-hand="L">Left-handed</button>
         </div>
       </section>
+
+      ${ballsCard()}
 
       <section class="card">
         <h3>Ball speed</h3>
@@ -120,6 +140,7 @@ export function render(root) {
 
       ${leagueCard()}
 
+      <h2 class="section">App</h2>
       <section class="card">
         <h3>Theme</h3>
         <p class="hint">Midnight lanes has a dark top bar, a wood lane and an alley-style scoreboard. Minimal uses plain colors, a clean font, and shows numbers in simple rows. Both follow your phone's light or dark mode.</p>
@@ -135,6 +156,15 @@ export function render(root) {
         ${toggle('haptics', 'Vibrate on taps', 'A small buzz when you tap pins or save a ball.')}
       </section>
 
+      <section class="card">
+        <h3>About</h3>
+        <div class="about-row"><span>Version</span><strong id="appVersion">${APP_VERSION}</strong></div>
+        <p class="hint">Published ${versionDate()}. New versions download by themselves when you open the app with internet, and are used from the next time you open it.</p>
+        <a class="btn block" href="#/changelog">${icon('list', 20)} What's new · update history</a>
+        <button class="btn block" data-act="checkUpdate">${icon('refresh', 20)} Check for updates</button>
+      </section>
+
+      <h2 class="section">Your data</h2>
       <section class="card">
         <h3>Backup</h3>
         <p class="hint">Your data is stored only on this phone, in the browser. Clearing browser data or uninstalling the browser deletes it, so save a backup now and then (Google Drive is a good place).
@@ -157,14 +187,6 @@ export function render(root) {
         <h3>Storage</h3>
         <p class="hint" id="storageInfo">${plural(db.sessions.length, 'session')} · ${plural(gameCount, 'game')} · ${plural(db.practice.length, 'practice try', 'practice tries')}</p>
         <button class="btn danger block" data-act="wipe">${icon('trash', 20)} Delete all data</button>
-      </section>
-
-      <section class="card">
-        <h3>About</h3>
-        <div class="about-row"><span>Version</span><strong id="appVersion">${APP_VERSION}</strong></div>
-        <p class="hint">Published ${versionDate()}. New versions download by themselves when you open the app with internet, and are used from the next time you open it.</p>
-        <a class="btn block" href="#/changelog">${icon('list', 20)} What's new · update history</a>
-        <button class="btn block" data-act="checkUpdate">${icon('refresh', 20)} Check for updates</button>
       </section>
 
       <p class="meta center">Bowling Tracker · works offline · <a href="#/help">Help</a></p>

@@ -134,7 +134,7 @@ export const GLOSSARY = {
   },
   oil: {
     title: 'Oil pattern',
-    text: 'Lanes are oiled so balls skid before they hook. "House shot" is the normal pattern most bowling centers use. Leave it as Unknown if you are not sure.',
+    text: 'Lanes are oiled so balls skid before they hook. "House shot" is the normal pattern most bowling centers use. Leave it as Unknown if you are not sure.\n\nGoing further: if you know the pattern\'s length in feet (on the pattern sheet, or ask the desk), type it in and the Rule of 31 suggests where your ball should turn.',
   },
   spareAim: {
     title: 'Spare aiming (3-6-9 system)',
@@ -142,7 +142,23 @@ export const GLOSSARY = {
   },
   laneNotes: {
     title: 'Lane notes',
-    text: 'Your own notes about lanes at a bowling center: mark a lane Avoid or Good, tap what was wrong (ball return, pinsetter, scoring screen, oil, approach), and add a few words. Next time, Home and the session form remind you, so you can ask the desk for a different lane.',
+    text: 'Your own notes about a bowling alley and its lanes: mark a lane (or a pair, like 13-14) or the whole alley Avoid or Good, tap what was wrong (ball return, pinsetter, scoring screen, oil, approach), and add a few words. Next time, Home, the session form and the coach remind you, so you can ask the desk for a different lane, or go somewhere else.',
+  },
+  lanePair: {
+    title: 'Lane pairs',
+    text: 'Two lanes side by side share a ball return, odd lane on the left: 1-2, 3-4, 13-14. In league play you bowl on both, moving to the other lane every frame, so frames 1, 3, 5, 7 and 9 are on the lane you started on and frames 2, 4, 6, 8 and 10 on the other. Next game you usually start on the other lane.\n\nTell the app which lane each game started on and it shows which lane you\'re on now, and Stats shows how you do on each one. The two lanes are rarely the same: one is often drier, or faster.',
+  },
+  cover: {
+    title: 'Cover',
+    text: 'What the outside of the ball is made of. It decides most of how much the ball hooks.\n\nReactive (resin): grips the lane and hooks the most. Nearly every strike ball is reactive.\n\nUrethane: hooks less, earlier and more smoothly. Good on dry or short oil patterns.\n\nPlastic (polyester): hardly hooks at all, so it goes where you point it. The usual spare ball, and the usual house ball.',
+  },
+  ballCare: {
+    title: 'Ball care',
+    text: 'A reactive ball soaks up lane oil and its surface wears smooth, so it slowly loses hook.\n\nAfter every session: wipe it with a microfiber towel and a ball cleaner.\n\nAbout every 60 games: refresh the surface (a pro shop does it in minutes, or use a pad at home).\n\nAbout every 90 games: have the oil taken out (a pro shop\'s ball oven, or a hot-water soak).\n\nUrethane needs a surface refresh about every 90 games; plastic needs only a wipe. The app counts the games you log with each ball and reminds you: tap "Surface refreshed today" or "Oil taken out today" on the ball when it\'s done.',
+  },
+  ruleOf31: {
+    title: 'Rule of 31',
+    text: 'A starting point for a new oil pattern: take the pattern\'s length in feet and subtract 31. That\'s the board where your ball should turn toward the pins (the breakpoint). A 42-foot pattern: 42 - 31 = board 11. A short 35-foot one: board 4, near the edge.\n\nPick feet and an arrow that send the ball out to that board, bowl a few, then move from what the ball does. Longer patterns push the breakpoint toward the middle; on a house shot it\'s only a rough guide. The length is on the pattern sheet, or ask the desk.',
   },
   log: {
     title: 'What to log',
@@ -153,6 +169,11 @@ export const GLOSSARY = {
     text: 'Keep the same arrow, and if the ball misses the pocket, move your feet 2 boards in the direction of the miss.\n\nLight hits (ball ended up too far toward your bowling-hand side): move your feet 2 boards toward your hand side, a lower board number (e.g. 20 → 18).\n\nHigh or Brooklyn hits: move your feet 2 boards away from your hand side, a higher board number (e.g. 20 → 22).\n\nChange one thing at a time.',
   },
 };
+
+// The Rule of 31: the board a ball should turn at on an oil pattern `ft` feet long, or null.
+export function ruleOf31(ft) {
+  return ft == null ? null : Math.min(30, Math.max(1, ft - 31));
+}
 
 export function ordinal(n) {
   return n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');

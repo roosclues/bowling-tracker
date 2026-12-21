@@ -1,18 +1,45 @@
-// Session setup form and session detail (games, how the session went, tips, feet moves,
-// your note on the lane). The form shows your lane notes as you type the center and lane.
+// Session setup form and session detail (games, how the session went, tips, feet moves, the two
+// lanes of a pair, your note on the lane). The form shows your lane notes as you type the center
+// and lane, offers your balls as chips, and the Rule of 31 for a pattern's length.
 
 import { db, save, findSession, findGame, newGame, requestPersist, unstampGoals, sortSessions, moveGame, addSession } from '../storage.js';
-import { computeStats, seriesOf, sessionMoves, MOVE_MIN, spareAimFor } from '../stats.js';
+import { computeStats, seriesOf, sessionMoves, MOVE_MIN, spareAimFor, laneSplit } from '../stats.js';
 import { leagueStanding, LEAGUE_MIN_GAMES } from '../league.js';
 import { tips } from '../tips.js';
-import { infoButton } from '../terms.js';
-import { topbar, icon, tipsHTML, logChips } from '../ui.js';
-import { esc, todayISO, fmtDate, go, toast, avg, fmtPct, plural } from '../util.js';
+import { infoButton, ruleOf31 } from '../terms.js';
+import { topbar, icon, tipsHTML, logChips, kvRow } from '../ui.js';
+import { esc, todayISO, fmtDate, go, toast, avg, fmtPct, plural, pct } from '../util.js';
 import { showStatsFor } from './stats.js';
-import { showLanes, laneNoteRow } from './lanes.js';
-import { findNote, notesAt, noteSummary, laneWarning } from '../lanenotes.js';
+import { showLanes, laneNoteRow, laneBoxHTML, mountLanePair } from './lanes.js';
+import { notesFor, alleyNote, noteSummary, laneWarning, hasAvoid, fmtLanes, laneLabel, pairLanes } from '../lanenotes.js';
+import { activeBalls, ballByName } from '../balls.js';
+import { OIL_MIN, OIL_MAX } from '../normalize.js';
 
 const OILS = ['Unknown', 'House shot', 'Sport / league pattern', 'Dry lanes', 'Oily lanes'];
+
+// A pattern length typed in the form: whole feet in range, else null.
+const oilFeet = (v) => {
+  const n = Number(v);
+  return String(v).trim() && Number.isInteger(n) && n >= OIL_MIN && n <= OIL_MAX ? n : null;
+};
+const oilHintText = (v) => {
+  if (!String(v).trim()) return '';
+  const ft = oilFeet(v);
+  return ft == null ? `Pattern lengths are ${OIL_MIN} to ${OIL_MAX} feet.` : `Rule of 31: aim for your ball to turn near board ${ruleOf31(ft)} (${ft} − 31).`;
+};
+
+// Which of your balls a new session starts with: last time's, if it's still one of yours, else
+// your only ball of that kind. '' when that isn't clear.
+function startBall(name, list) {
+  const known = name && list.find((b) => b.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return known ? known.name : list.length === 1 ? list[0].name : '';
+}
+
+// One chip per ball name; the picked one is on. Tap it again to pick none.
+const ballChips = (names, picked, kind) => names.map((n) => {
+  const on = n === picked;
+  return `<button type="button" class="chip${on ? ' on' : ''}" data-${kind}-pick="${esc(n)}" aria-pressed="${on}">${esc(n)}</button>`;
+}).join('');
 
 // Under the form's What to log choices: what the picked one asks for.
 const logHint = (level) => ({
@@ -32,7 +59,9 @@ function distinct(field) {
 // one-tap "Bowl at …", which repeats the last center, ball and oil.
 export function startSession(fields) {
   const league = db.settings.league.on && !!fields.league;
-  db.settings.last = { center: fields.center, ball: fields.ball, oil: fields.oil, league };
+  db.settings.last = {
+    center: fields.center, ball: fields.ball, spareBallName: fields.spareBallName ?? '', oil: fields.oil, oilLength: fields.oilLength ?? null, league,
+  };
   const session = addSession({ ...fields, league }, [newGame()]);
   save();
   requestPersist();
@@ -44,9 +73,24 @@ export function startSession(fields) {
 export function renderForm(root, sid) {
   const existing = sid ? findSession(sid) : null;
   const last = db.settings.last || {};
-  const s = existing ?? { date: todayISO(), center: last.center ?? '', lane: '', ball: last.ball ?? '', oil: last.oil || 'Unknown', notes: '', league: !!last.league };
+  const strikeBalls = activeBalls(db.balls, 'strike');
+  const spareBalls = activeBalls(db.balls, 'spare');
+  const s = existing ?? {
+    date: todayISO(), center: last.center ?? '', lane: '', notes: '', league: !!last.league,
+    ball: strikeBalls.length ? startBall(last.ball, strikeBalls) : last.ball ?? '',
+    spareBallName: startBall(last.spareBallName, spareBalls),
+    oil: last.oil || 'Unknown', oilLength: last.oilLength ?? null,
+  };
   let level = db.settings.log;
   const leagueOn = db.settings.league.on;
+  // With your balls saved, the ball is picked from chips. A session that names a ball that isn't
+  // one of them (typed before, or retired since) keeps it as a chip of its own.
+  const withName = (list, name) => (list.length ? [...list.map((b) => b.name), ...(name && !ballByName(list, name) ? [name] : [])] : []);
+  const strikeNames = withName(strikeBalls, s.ball);
+  const spareNames = withName(spareBalls, s.spareBallName);
+  let ballPick = s.ball;
+  let sparePick = s.spareBallName ?? '';
+  const moreSub = () => [ballPick && esc(ballPick), 'date, ball, oil, notes'].filter(Boolean).join(' · ');
 
   root.innerHTML = `
     ${topbar({ back: existing ? `#/session/${existing.id}` : '#/', title: existing ? 'Edit session' : 'New session' })}
@@ -63,8 +107,8 @@ export function renderForm(root, sid) {
         <datalist id="centers">${distinct('center').map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       </div>
       <div class="field">
-        <label for="lane">Lane number</label>
-        <input id="lane" name="lane" inputmode="numeric" placeholder="e.g. 12" value="${esc(s.lane)}">
+        <label for="lane">Lane number ${infoButton('lanePair')}</label>
+        ${laneBoxHTML({ id: 'lane', name: 'lane', value: s.lane })}
         <p class="hint lane-hint" id="laneHint" aria-live="polite" hidden></p>
       </div>
       ${existing ? '' : `
@@ -75,20 +119,36 @@ export function renderForm(root, sid) {
       </div>`}
       </div>
       <details class="card more" id="sessionMore"${existing ? ' open' : ''}>
-        <summary>More details <small>date, ball, oil, notes</small></summary>
+        <summary>More details <small id="moreSub">${moreSub()}</small></summary>
         <div class="field">
           <label for="date">Date</label>
           <input id="date" name="date" type="date" value="${esc(s.date)}">
           ${existing && existing.games.length > 1 ? `<p class="hint" id="dateHint">This moves all ${existing.games.length} games. Only one on the wrong date? Open that game and tap Move to another date.</p>` : ''}
         </div>
+        ${strikeNames.length ? `
+        <div class="field">
+          <label id="ballLabel">Ball</label>
+          <div class="seg wrap ball-picks" id="ballPick" role="group" aria-labelledby="ballLabel">${ballChips(strikeNames, ballPick, 'ball')}</div>
+        </div>` : `
         <div class="field">
           <label for="ball">Ball</label>
           <input id="ball" name="ball" list="balls" placeholder="e.g. House ball 12 lb" value="${esc(s.ball)}">
           <datalist id="balls">${distinct('ball').map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-        </div>
+          <p class="hint">Save the balls you own in Settings → My balls to pick them here with one tap.</p>
+        </div>`}
+        ${spareNames.length ? `
+        <div class="field">
+          <label id="spareLabel">Spare ball</label>
+          <div class="seg wrap ball-picks" id="sparePick" role="group" aria-labelledby="spareLabel">${ballChips(spareNames, sparePick, 'spare')}</div>
+        </div>` : ''}
         <div class="field">
           <label for="oil">Oil pattern ${infoButton('oil')}</label>
           <select id="oil" name="oil">${OILS.map((o) => `<option${o === s.oil ? ' selected' : ''}>${o}</option>`).join('')}</select>
+        </div>
+        <div class="field" id="oilLengthField"${s.oil === 'Unknown' ? ' hidden' : ''}>
+          <label for="oilLength">Pattern length, in feet ${infoButton('ruleOf31')}</label>
+          <input id="oilLength" name="oilLength" type="number" inputmode="numeric" min="${OIL_MIN}" max="${OIL_MAX}" placeholder="e.g. 42 (optional)" value="${s.oilLength ?? ''}">
+          <p class="hint" id="oilHint" aria-live="polite"${oilHintText(s.oilLength ?? '') ? '' : ' hidden'}>${oilHintText(s.oilLength ?? '')}</p>
         </div>
         <div class="field">
           <label for="notes">Notes</label>
@@ -104,16 +164,49 @@ export function renderForm(root, sid) {
   const laneInput = root.querySelector('#lane');
   const hint = root.querySelector('#laneHint');
   const showLaneHint = () => {
-    const note = findNote(db.laneNotes, centerInput.value, laneInput.value);
-    const warn = note ? '' : laneWarning(db.laneNotes, centerInput.value);
-    const avoid = note ? note.verdict === 'avoid' : notesAt(db.laneNotes, centerInput.value).some((n) => n.verdict === 'avoid');
-    hint.innerHTML = note ? `Your note on lane ${esc(note.lane)}: ${noteSummary(note)}` : warn;
-    hint.classList.toggle('warn', avoid);
+    const center = centerInput.value;
+    const notes = notesFor(db.laneNotes, center, laneInput.value);
+    const alleyAvoid = alleyNote(db.laneNotes, center)?.verdict === 'avoid';
+    hint.innerHTML = notes.length
+      ? [alleyAvoid && 'Avoid this alley', ...notes.map((n) => `Your note on ${esc(laneLabel(n.lane).toLowerCase())}: ${noteSummary(n)}`)].filter(Boolean).join('<br>')
+      : laneWarning(db.laneNotes, center);
+    hint.classList.toggle('warn', notes.length ? alleyAvoid || notes.some((n) => n.verdict === 'avoid') : hasAvoid(db.laneNotes, center));
     hint.hidden = !hint.innerHTML;
   };
   centerInput.addEventListener('input', showLaneHint);
   laneInput.addEventListener('input', showLaneHint);
+  mountLanePair(laneInput, showLaneHint);
   showLaneHint();
+
+  // The pattern length shows once a pattern is picked; its hint follows what's typed.
+  const oilSelect = root.querySelector('#oil');
+  const oilLength = root.querySelector('#oilLength');
+  const oilHint = root.querySelector('#oilHint');
+  oilSelect.addEventListener('change', () => { root.querySelector('#oilLengthField').hidden = oilSelect.value === 'Unknown'; });
+  oilLength.addEventListener('input', () => {
+    oilHint.textContent = oilHintText(oilLength.value);
+    oilHint.hidden = !oilHint.textContent;
+  });
+
+  // Ball chips: one pick at a time, tap the picked one again for none.
+  const pickChips = (box, picked) => box?.querySelectorAll('.chip').forEach((b) => {
+    const on = (b.dataset.ballPick ?? b.dataset.sparePick) === picked;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  root.querySelector('#ballPick')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ball-pick]');
+    if (!b) return;
+    ballPick = ballPick === b.dataset.ballPick ? '' : b.dataset.ballPick;
+    pickChips(e.currentTarget, ballPick);
+    root.querySelector('#moreSub').innerHTML = moreSub();
+  });
+  root.querySelector('#sparePick')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-spare-pick]');
+    if (!b) return;
+    sparePick = sparePick === b.dataset.sparePick ? '' : b.dataset.sparePick;
+    pickChips(e.currentTarget, sparePick);
+  });
 
   root.querySelector('#logLevel')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-log]');
@@ -128,14 +221,22 @@ export function renderForm(root, sid) {
     const f = Object.fromEntries(new FormData(e.target));
     // The date sits in the folded section, so an emptied box can't block the form: it means today.
     const fields = {
-      date: f.date || todayISO(), center: f.center.trim(), lane: f.lane.trim(),
-      ball: f.ball.trim(), oil: f.oil, notes: f.notes.trim(),
+      date: f.date || todayISO(), center: f.center.trim(), lane: fmtLanes(f.lane),
+      ball: strikeNames.length ? ballPick : f.ball.trim(), spareBallName: sparePick,
+      oil: f.oil, oilLength: f.oil === 'Unknown' ? null : oilFeet(f.oilLength ?? ''), notes: f.notes.trim(),
       // With league off the switch isn't shown, so a session keeps what it was.
       league: leagueOn ? f.league === 'on' : !!existing?.league,
     };
     if (existing) {
       // Fixing an older session doesn't change what Home's "Bowl at" repeats.
-      if (existing === db.sessions.at(-1)) db.settings.last = { center: fields.center, ball: fields.ball, oil: fields.oil, league: fields.league };
+      if (existing === db.sessions.at(-1)) {
+        db.settings.last = {
+          center: fields.center, ball: fields.ball, spareBallName: fields.spareBallName, oil: fields.oil, oilLength: fields.oilLength, league: fields.league,
+        };
+      }
+      // A game's start lane only means something on the same pair.
+      const pair = pairLanes(fields.lane);
+      for (const g of existing.games) if (g.startLane && !pair?.includes(g.startLane)) delete g.startLane;
       Object.assign(existing, fields);
       sortSessions(); // a new date can put it before or after other sessions
       save();
@@ -195,7 +296,7 @@ export function renderMove(root, sid, gid) {
     const list = db.sessions.filter((x) => x.date === date && x !== session).map((x) => ({
       id: x.id,
       center: x.center,
-      label: [esc(x.center || 'Bowling session'), x.lane && `lane ${esc(x.lane)}`, plural(x.games.length, 'game')].filter(Boolean).join(' · '),
+      label: [esc(x.center || 'Bowling session'), x.lane && esc(laneLabel(x.lane).toLowerCase()), plural(x.games.length, 'game')].filter(Boolean).join(' · '),
     }));
     if (date !== session.date) list.push({ id: 'new', label: only ? `Its own session at ${where}` : `A new session at ${where}` });
     return list;
@@ -265,6 +366,28 @@ function runText(r) {
     r.hitN >= MOVE_MIN && `${r.pocket}/${r.hitN} pocket`].filter(Boolean).join(' · ');
 }
 
+// On a pair of lanes: how your first balls and spares went on each lane, from the games that
+// say which lane they started on.
+const PAIR_GAP_MIN = 8; // first balls on each lane before a difference is pointed out
+function pairCard(s) {
+  const pair = pairLanes(s.lane);
+  if (!pair) return '';
+  const rows = pair.map((lane) => laneSplit([s]).find((r) => r.lane === lane)).filter(Boolean);
+  if (!rows.length) return '';
+  const [a, b] = rows;
+  const gap = b && a.n >= PAIR_GAP_MIN && b.n >= PAIR_GAP_MIN ? pct(a.strikes, a.n) - pct(b.strikes, b.n) : 0;
+  const better = gap >= 15 ? a : gap <= -15 ? b : null;
+  return `
+    <section class="card" id="pairSplit">
+      <div class="card-h"><h3>Lane ${pair[0]} vs ${pair[1]}</h3>${infoButton('lanePair')}</div>
+      <ul class="kv side">${rows.map((r) => kvRow(`Lane ${esc(r.lane)}`, fmtPct(r.strikes, r.n), {
+        sub: `strikes · spares ${r.made} of ${r.chances}`,
+        side: `${r.strikes} of ${r.n}`,
+      })).join('')}</ul>
+      ${better ? `<p class="hint">You struck more on lane ${esc(better.lane)}. The two lanes of a pair often play differently: watch where the ball hits on the other one, and move a board or two there only.</p>` : ''}
+    </section>`;
+}
+
 // Feet moves during the session and how the first balls went before and after each one.
 function movesCard(moves, hand) {
   if (!moves.length) return '';
@@ -318,10 +441,12 @@ export function renderDetail(root, sid) {
         <div class="tile"><div class="tv">${st.firstBallAvg === null ? '–' : st.firstBallAvg.toFixed(1)}</div><div class="tl">1st-ball pins</div></div>
       </div>
       ${leagueLine(s, series)}
-      <p class="meta">${[s.lane && `Lane ${esc(s.lane)}`, s.ball && esc(s.ball), s.oil && s.oil !== 'Unknown' && esc(s.oil)].filter(Boolean).join(' · ')}</p>
+      <p class="meta">${[s.lane && esc(laneLabel(s.lane)), s.ball && esc(s.ball), s.spareBallName && `${esc(s.spareBallName)} for spares`,
+        s.oil && s.oil !== 'Unknown' && `${esc(s.oil)}${s.oilLength ? `, ${s.oilLength} ft` : ''}`].filter(Boolean).join(' · ')}</p>
       ${laneNoteRow(s)}
-      ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
+      ${s.notes ? `<p class="notes"><span class="notes-cap">Notes</span>${esc(s.notes)}</p>` : ''}
       ${tipsHTML(tips(st, db.settings.hand, null, db.settings.speedUnit, (leave) => spareAimFor(leave, db.sessions, db.practice, db.settings.hand)))}
+      ${pairCard(s)}
       ${movesCard(sessionMoves(s), db.settings.hand)}
       ${s.center && done.length ? `<button type="button" class="link" data-act="stats" id="centerStats">See all your stats at ${esc(s.center)} →</button>` : ''}
       <ul class="list">
@@ -336,11 +461,12 @@ export function renderDetail(root, sid) {
       </ul>
       <button class="btn primary block big" data-act="newgame">${icon('plus')} Bowl another game</button>
       <a class="btn block" href="#/score/${s.id}" id="addScore">${icon('edit', 20)} Add a score</a>
-      <button class="btn danger block" data-act="delete">${icon('trash', 20)} Delete this session</button>
+      <p class="quiet-delete"><button type="button" class="link danger-link" data-act="delete">${icon('trash', 16)} Delete this session</button></p>
     </div>`;
 
   root.onclick = (e) => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
+    const actEl = e.target.closest('[data-act]');
+    const act = actEl?.dataset.act;
     if (act === 'newgame') {
       const open = s.games.find((g) => !g.done);
       if (open) {
@@ -348,14 +474,14 @@ export function renderDetail(root, sid) {
         go(`#/game/${s.id}/${open.id}`);
         return;
       }
-      const g = newGame();
+      const g = newGame(s);
       s.games.push(g);
       save();
       go(`#/game/${s.id}/${g.id}`);
     } else if (act === 'stats') {
       showStatsFor({ center: s.center });
     } else if (act === 'lanenote') {
-      showLanes({ center: s.center, lane: s.lane, sid: s.id, back: `#/session/${s.id}` });
+      showLanes({ center: s.center, lane: actEl.dataset.lane ?? s.lane, sid: s.id, back: `#/session/${s.id}` });
     } else if (act === 'delete') {
       if (!confirm(`Delete this session and its ${plural(s.games.length, 'game')}? This cannot be undone.`)) return;
       s.games.forEach(unstampGoals);

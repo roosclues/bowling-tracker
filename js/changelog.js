@@ -11,6 +11,20 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261221-1803',
+    title: 'Your balls, lane pairs, alley notes, and messages that go away',
+    items: [
+      "Messages at the bottom of the screen now go away on their own after a few seconds; longer ones stay a little longer. Keep a finger on one to read it, or tap × to close it sooner. \"App updated\" still stays until you close it.",
+      "Lane number takes a pair: type 13-14 or \"13 and 14\", or type one lane and tap \"Pair: 13-14\" under it. On a pair, the game screen asks which lane you started on, then shows the lane for each frame (the 10th frame is on the second lane, and the next game starts on the other one). Wrong lane? Tap \"On 13 instead\". The session shows how you did on each lane.",
+      "My balls, in Settings: save the balls you own, with their weight and cover. When you start a session, pick your strike ball and spare ball with one tap. With What to log: Everything, Which ball lists your own balls. Stats → First ball compares your balls, and your lanes.",
+      "Ball care: the app counts the games on each ball and tells you when it is due a surface refresh or an oil extraction, in Settings and in the coach. Tap \"Surface refreshed today\" on the ball once it's done.",
+      "Lane notes now open from Home. Mark a whole alley Avoid or Good with a note, write a note on a pair, and see all your alleys in one list. The new session form and the coach remind you before you bowl.",
+      "Oil pattern length: type the length in feet under Oil pattern, and the Rule of 31 tells you near which board your ball should turn (42 ft → board 11). The coach mentions it at the start of a game.",
+      "The CSV export has two new columns: the oil length and the lane of each frame.",
+      "A calmer layout that's easier to read: small grey text is darker in light mode, Home's extra buttons sit in one row of tiles, a small pencil edits a ball on the game summary, Help's questions fold open one at a time, and Settings is grouped into Bowling, App and Your data.",
+    ],
+  },
+  {
     version: 'v20261201-1036',
     title: 'A coach in More details, and pins after a count',
     items: [

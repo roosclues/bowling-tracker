@@ -13,7 +13,13 @@ import { gameSummaryLine } from '../js/share.js';
 import { milestones, milestonesForGame, nextMilestones, milestoneProgress } from '../js/milestones.js';
 import { carryNote } from '../js/terms.js';
 import { spareAim, keyPin, adjustAim, aimText } from '../js/spares.js';
-import { findNote, saveNote, notesAt, laneWarning } from '../js/lanenotes.js';
+import {
+  findNote, saveNote, notesAt, laneWarning, parseLanes, fmtLanes, laneLabel, pairFor, laneKey, notesFor as laneNotesFor, alleyNote, hasAvoid,
+  startLaneAfter,
+} from '../js/lanenotes.js';
+import { gamesWith, careStatus, careReminders, renameInSessions, ballUsed } from '../js/balls.js';
+import { laneOfFrame, ballSplit, laneSplit } from '../js/stats.js';
+import { ruleOf31 } from '../js/terms.js';
 import { leaveRead, ballRead, gameRead, coachContext, answer, brief, questions, recap } from '../js/coach.js';
 import { plural } from '../js/util.js';
 
@@ -419,23 +425,27 @@ test('lane notes: one per center and lane, known problems only', () => {
     laneNotes: [
       { center: 'Strike Zone', lane: '07', verdict: 'avoid', tags: ['Ball return', 'Haunted'], text: 'jams', date: '2026-10-01' },
       { center: 'strike zone ', lane: '7', verdict: 'good', tags: ['Oily'], text: 'fixed', date: '2026-10-20' },
-      { center: 'Strike Zone', lane: '  ', verdict: 'avoid' },
+      { center: 'Strike Zone', lane: '  ', verdict: 'avoid' }, // no lane: about the whole alley
+      { center: '', lane: '', verdict: 'avoid' }, // no lane and no center: dropped
       { center: 'Strike Zone', lane: '12', verdict: 'maybe', tags: 'Oily' },
       'x',
     ],
   });
   eq(db.practice.map((p) => p.miss), [null, null, 'right']);
-  eq(db.laneNotes.map((n) => [n.center, n.lane, n.verdict, n.tags, n.text]), [['strike zone', '7', 'good', ['Oily'], 'fixed'], ['Strike Zone', '12', null, [], '']]);
+  eq(db.laneNotes.map((n) => [n.center, n.lane, n.verdict, n.tags, n.text]),
+    [['strike zone', '7', 'good', ['Oily'], 'fixed'], ['Strike Zone', '', 'avoid', [], ''], ['Strike Zone', '12', null, [], '']]);
   eq(findNote(db.laneNotes, 'STRIKE ZONE', '007')?.text, 'fixed');
-  eq(findNote(db.laneNotes, 'Strike Zone', ''), null);
+  eq(alleyNote(db.laneNotes, 'strike zone')?.verdict, 'avoid');
+  eq(alleyNote(db.laneNotes, ''), null);
   // Saving a lane that has a note replaces it; Avoid lanes come first.
   saveNote(db.laneNotes, { center: 'Strike Zone', lane: '12', verdict: 'avoid', tags: ['Pinsetter'], text: ' stuck ' });
   saveNote(db.laneNotes, { center: 'Strike Zone', lane: '3', verdict: 'avoid' });
-  eq(db.laneNotes.length, 3);
+  eq(db.laneNotes.length, 4);
   eq(notesAt(db.laneNotes, 'Strike Zone').map((n) => n.lane), ['3', '12', '7']);
   eq(findNote(db.laneNotes, 'Strike Zone', '12').text, 'stuck');
-  eq(laneWarning(db.laneNotes, 'strike zone'), 'Avoid lanes 3, 12 here · Good: 7');
+  eq(laneWarning(db.laneNotes, 'strike zone'), 'Avoid this alley · Avoid lanes 3, 12 here · Good: 7');
   eq(laneWarning(db.laneNotes, 'Elsewhere'), '');
+  eq([hasAvoid(db.laneNotes, 'Strike Zone'), hasAvoid(db.laneNotes, 'Elsewhere')], [true, false]);
 });
 
 test('the coach reads a leave as a light or high hit', () => {
@@ -998,6 +1008,102 @@ test('fixing a ball by count keeps the next one while it still fits', () => {
   eq(repairFrame(0, [countShot(TEN, 8), second], was).shots.length, 2); // 8 then 1 more: still fits
   eq(repairFrame(0, [countShot(TEN, 10), second], was).shots.length, 1); // a strike after all
   eq(repairFrame(0, [{ standing: [4, 7, 10] }, second], was).shots.length, 1); // the pins are known now: asked again
+});
+
+test('lanes: one lane or a pair, however it was typed', () => {
+  eq(['13-14', '13 and 14', '14/13', '13 & 14', '13,14', ' 13 14 ', '13-13-14'].map(fmtLanes), Array(7).fill('13-14'));
+  eq([fmtLanes('07'), fmtLanes('13, 20'), fmtLanes(''), fmtLanes('A')], ['7', '13, 20', '', 'A']);
+  eq(parseLanes('14-13'), ['13', '14']);
+  eq([laneLabel('12'), laneLabel('13 and 14'), laneLabel('')], ['Lane 12', 'Lanes 13-14', '']);
+  eq([pairFor('13'), pairFor('14'), pairFor('1'), pairFor('13-14'), pairFor(''), pairFor('A')], ['13-14', '13-14', '1-2', null, null, null]);
+  eq(laneKey('Strike Zone ', '14-13'), laneKey('strike zone', '13 and 14'));
+});
+
+test('lane notes: a pair finds the notes on either lane', () => {
+  const notes = [];
+  saveNote(notes, { center: 'Zone', lane: '13', verdict: 'avoid' });
+  saveNote(notes, { center: 'Zone', lane: '14 and 13', tags: ['Ball return'] });
+  saveNote(notes, { center: 'Zone', lane: '20', verdict: 'good' });
+  saveNote(notes, { center: 'Zone', verdict: 'good', text: 'friendly desk' });
+  eq(notes.map((n) => n.lane), ['13', '13-14', '20', '']);
+  eq(laneNotesFor(notes, 'zone', '13-14').map((n) => n.lane), ['13', '13-14']);
+  eq(laneNotesFor(notes, 'zone', '14').map((n) => n.lane), ['13-14']);
+  eq(laneNotesFor(notes, 'zone', ''), []);
+  eq(notesAt(notes, 'Zone').map((n) => n.lane), ['13', '20', '13-14']);
+  eq(laneWarning(notes, 'Zone'), 'A good alley · Avoid lane 13 here · Good: 20');
+  // Saving the pair again (typed the other way round) replaces its note.
+  saveNote(notes, { center: 'Zone', lane: '13-14', text: 'fixed' });
+  eq(notes.length, 4);
+});
+
+test('lane pairs: frames alternate from the lane the game started on', () => {
+  const session = { lane: '13-14', games: [] };
+  const lanes = (game) => Array.from({ length: 10 }, (_, f) => laneOfFrame(session, game, f));
+  eq(lanes({ startLane: '13' }), ['13', '14', '13', '14', '13', '14', '13', '14', '13', '14']);
+  eq(lanes({ startLane: '14' })[9], '13');
+  eq(lanes({}), Array(10).fill(null)); // not said yet
+  eq(laneOfFrame({ lane: '7' }, {}, 3), '7');
+  eq(laneOfFrame({ lane: '' }, {}, 3), null);
+  // The next game starts on the other lane; a game that didn't say doesn't count.
+  eq(startLaneAfter(session), null);
+  session.games.push({ startLane: '13' }, {});
+  eq(startLaneAfter(session), '14');
+  eq(startLaneAfter({ lane: '7', games: [{ startLane: '7' }] }), null);
+});
+
+test('your balls: kept tidy, care counted from the games bowled with them', () => {
+  const clean = normalizeDB({
+    balls: [
+      { id: 'b1', name: ' Phaze II ', weight: 15, role: 'strike', cover: 'reactive', care: { surface: 10 } },
+      { id: 'b2', name: 'Pearl spare', weight: 99, role: 'spare' },
+      { name: '' },
+      'x',
+    ],
+    sessions: [{
+      id: 's1', date: '2026-11-01', center: 'Zone', lane: '13 and 14', ball: 'phaze ii', oilLength: 42,
+      games: [
+        { id: 'g1', startLane: '14', frames: game(Array(12).fill(10)).map((shots) => shots.map((x) => ({ ...x, ball: 'b2' }))) },
+        { id: 'g2', startLane: '15', frames: game(Array(12).fill(10)).map((shots) => shots.map((x) => ({ ...x, ball: 'nope' }))) },
+      ],
+    }, { id: 's2', date: '2026-11-02', lane: '7', oilLength: 99, games: [{ id: 'g3', startLane: '7', frames: [] }] }],
+  });
+  const [phaze, pearl] = clean.balls;
+  eq(clean.balls.length, 2);
+  eq([phaze.name, phaze.weight, phaze.cover, phaze.retired, phaze.care], ['Phaze II', 15, 'reactive', false, { surface: 10, oil: null }]);
+  eq([pearl.weight, pearl.cover], [null, 'plastic']); // a spare ball is plastic unless said
+  const [s1, s2] = clean.sessions;
+  eq([s1.lane, s1.oilLength, s2.oilLength], ['13-14', 42, null]);
+  eq([s1.games[0].startLane, 'startLane' in s1.games[1], 'startLane' in s2.games[0]], ['14', false, false]);
+  eq([s1.games[0].frames[0][0].ball, 'ball' in s1.games[1].frames[0][0]], ['b2', false]);
+  eq(JSON.parse(compactJSON(clean)).sessions[0].games[1].frames[0][0].ball, undefined);
+  // Phaze II is the session's ball (2 games); the pearl was logged on game 1's balls.
+  eq([gamesWith(clean.sessions, phaze), gamesWith(clean.sessions, pearl)], [2, 1]);
+  eq(careStatus(phaze, 75).map((c) => [c.key, c.since, c.due]), [['surface', 65, true], ['oil', 75, false]]);
+  eq(careStatus(pearl, 500), []); // plastic needs nothing
+  eq(careStatus({ cover: 'urethane', care: {} }, 90).map((c) => [c.key, c.due]), [['surface', true]]);
+  eq(careReminders(clean.balls, clean.sessions), []);
+  eq([ballUsed(clean.sessions, phaze), ballUsed(clean.sessions, { id: 'zz', name: 'New one' })], [true, false]);
+  // Renaming a ball renames it in the sessions that name it.
+  const data = { sessions: clean.sessions, settings: { last: { ball: 'Phaze II' } } };
+  renameInSessions(data, 'Phaze II', 'Phaze 2');
+  eq([s1.ball, data.settings.last.ball], ['Phaze 2', 'Phaze 2']);
+});
+
+test('by ball and by lane: first balls split by the ball and the lane', () => {
+  const balls = [{ id: 'b1', name: 'Phaze' }, { id: 'b2', name: 'Hammer' }];
+  const strikes = game(Array(12).fill(10));
+  const withBall = (frames, id) => frames.map((shots) => shots.map((x) => ({ ...x, ball: id })));
+  const sessions = [
+    { id: 'a', center: 'Zone', lane: '13-14', ball: 'Phaze', games: [{ id: 'g1', done: true, score: 300, startLane: '13', frames: strikes }] },
+    { id: 'b', center: 'Zone', lane: '7', ball: 'Phaze', games: [{ id: 'g2', done: true, score: 90, frames: withBall(game(Array(20).fill(4).map((k, i) => (i % 2 ? 5 : 4))), 'b2') }] },
+  ];
+  eq(ballSplit(sessions, balls).map((r) => [r.name, r.n, r.strikes]), [['Phaze', 12, 12], ['Hammer', 10, 0]]);
+  // The pair: frames 1, 3, 5, 7, 9 on 13; 2, 4, 6, 8 and the 10th (3 strikes) on 14.
+  eq(laneSplit(sessions).map((r) => [r.lane, r.n, r.strikes, r.chances, r.made]), [['7', 10, 0, 10, 0], ['14', 7, 7, 0, 0], ['13', 5, 5, 0, 0]]);
+});
+
+test('the Rule of 31', () => {
+  eq([ruleOf31(42), ruleOf31(35), ruleOf31(31), ruleOf31(52), ruleOf31(null)], [11, 4, 1, 21, null]);
 });
 
 const failed = results.filter((r) => !r.ok);

@@ -111,6 +111,15 @@ export function render(root) {
   const strip = root.querySelector('.subtabs');
   const openTab = strip?.querySelector('[aria-selected="true"]');
   if (openTab) strip.scrollLeft = Math.max(0, openTab.offsetLeft - (strip.clientWidth - openTab.offsetWidth) / 2);
+  // A soft fade on an edge with more tabs past it, so the strip reads as one you can scroll.
+  if (strip) {
+    const edges = () => {
+      strip.classList.toggle('more-left', strip.scrollLeft > 1);
+      strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+    };
+    strip.onscroll = edges;
+    edges();
+  }
   if (scrollToCard) {
     // After the router has put the new screen at the top.
     const card = root.querySelector(scrollToCard);
@@ -119,10 +128,12 @@ export function render(root) {
   }
 
   root.querySelectorAll('[data-subtab]').forEach((btn) => {
-    btn.onclick = () => {
+    btn.onclick = (e) => {
       tab = btn.dataset.subtab;
       render(root);
-      root.querySelector(`[data-subtab="${tab}"]`).focus();
+      // Picked with the keyboard (no taps counted): keep its place. After a tap, focusing the
+      // redrawn tab could draw a focus ring around it.
+      if (e.detail === 0) root.querySelector(`[data-subtab="${tab}"]`).focus();
     };
   });
 

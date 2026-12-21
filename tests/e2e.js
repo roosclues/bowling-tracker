@@ -4,7 +4,7 @@
 // lanetop, lanebottom, changelog, settings, about, lefty, feetarrow, adddetails, review, progress, monthly, lifetime, practice, goals, goalreached, minsettings, minhome,
 // minstats, mingame, minhelp, calendar, carry, moves, coach, coachgame, sparescost, rolling, chains, framemap, leaguesettings, leaguesummary, share, fixpins,
 // quickscore, quicksummary, quicksession, quickhomebtn, quickhome, typedhome, typedstats, typedlifetime, typedfirst, typedsummary,
-// logchips, reviewfix, logsettings, logform, scoreonly.
+// logchips, reviewfix, logsettings, logform, scoreonly, balls, oillength, lanepair, lanehome, alleys, byball.
 // Add &scroll=<selector> to scroll a card into view there, and &skin=minimal to look at the Minimal theme up to the "lifetime" step (a later restore resets it)
 // and again from "quickscore" on.
 // Add &size=360x780 for a smaller phone (the default is 412x915), and &debug=overflow to list what makes the
@@ -81,7 +81,8 @@ ${later}` }).catch(() => {});
 async function click(sel) {
   const el = typeof sel === 'string' ? $(sel) : sel;
   if (!el) throw new Error('missing element ' + sel);
-  el.dispatchEvent(new W.MouseEvent('click', { bubbles: true, cancelable: true }));
+  // detail: 1, like a tap (a click from the keyboard has 0).
+  el.dispatchEvent(new W.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   // Save / Undo ignore a second tap within 350 ms (double-tap guard), so wait it out.
   const guarded = el.matches('#saveBtn, [data-act="undo"], [data-act="saveEdit"], [data-act="saveNext"], [data-act="made"], [data-act^="miss"]');
   await sleep(guarded ? 400 : 60);
@@ -385,6 +386,9 @@ async function run() {
   check('session lists 2 games', D.querySelectorAll('.list li').length === 2);
   check('session shows strikes, spares and open frames', ['Strikes', 'Spares made', 'Open frames a game'].every((t) => text('#sessionTiles').includes(t)), text('#sessionTiles'));
   check('session links to that center\'s stats', text('#centerStats').includes('Test Lanes'), text('#centerStats'));
+  check('deleting the session is a quiet text button at the bottom', !!$('.quiet-delete .link[data-act="delete"]') && !$('.btn[data-act="delete"]')
+    && $('.quiet-delete').getBoundingClientRect().top > $('[data-act="newgame"]').getBoundingClientRect().bottom);
+  check('the notes have a caption', text('.notes .notes-cap') === 'Notes' && text('.notes').endsWith('Keep my head down'), text('.notes'));
 
   // ---- Lane notes ----
   check('the session offers a note about its lane', text('#laneRow') === 'Add a note about lane 7', text('#laneRow'));
@@ -550,6 +554,32 @@ async function run() {
   check('home shows session with scores', text('.li-scores').includes('300') && text('.li-scores').includes('225'), text('.li-scores'));
   check('home offers to bowl again at the last center', text('#bowlAgain') === 'Bowl at Test Lanes' && text('#bowlAgainInfo') === 'House 12 lb · Everything', `${text('#bowlAgain')} | ${text('#bowlAgainInfo')}`);
   check('Home warns about the lane to avoid', text('#laneWarn') === 'Avoid lane 7 here' && $('#laneWarn').classList.contains('warn'), text('#laneWarn'));
+  {
+    const tileRow = () => {
+      const tiles = [...D.querySelectorAll('.hero .quick .btn')];
+      const tops = new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().top)));
+      const heights = new Set(tiles.map((t) => t.offsetHeight));
+      const spill = tiles.filter((t) => t.scrollWidth > t.clientWidth + 1).map(words);
+      return { ok: tiles.length === 3 && tops.size === 1 && heights.size === 1 && !spill.length, why: `${tiles.length} tiles, tops ${[...tops]}, heights ${[...heights]}, spill ${spill}` };
+    };
+    check("Home's extra actions are one row of equal tiles", tileRow().ok, tileRow().why);
+    const width = frame.style.width;
+    frame.style.width = '360px';
+    await sleep(60);
+    check('...also on a 360px phone', tileRow().ok, tileRow().why);
+    frame.style.width = width;
+    await sleep(60);
+    // Minimal keeps color for what it means: a warning isn't painted like a link.
+    const skinBefore = D.documentElement.dataset.skin;
+    D.documentElement.dataset.skin = 'minimal';
+    const probe = D.createElement('a');
+    probe.style.color = 'var(--link)';
+    D.body.append(probe);
+    const colors = [W.getComputedStyle($('#laneWarn')).color, W.getComputedStyle(probe).color];
+    probe.remove();
+    D.documentElement.dataset.skin = skinBefore;
+    check("in Minimal, Home's lane warning isn't link-colored", colors[0] !== colors[1], colors.join(' vs '));
+  }
   stopAt('home');
   // One tap starts today's session with the same center, ball and oil, then delete it again.
   await click('#bowlAgain');
@@ -677,6 +707,11 @@ async function run() {
   check('undoing the misses puts the aim back', text('#practiceAim').includes('Aim: feet 32') && db().practice.length === 2, text('#practiceAim'));
   await click('#pins .pin[data-pin="6"]');
   check('tapping pins makes a custom leave', text('.leave-pick .chip.on') === '6-10' && text('.card .aim').includes('feet 28'), `${text('.leave-pick .chip.on')} ${text('.card .aim')}`);
+  {
+    const rows = [...D.querySelectorAll('.lane-readout .lr-row')];
+    const hs = rows.map((r) => r.offsetHeight);
+    check('an empty lane row is as tall as the others', rows.some((r) => r.classList.contains('unset')) && Math.max(...hs) - Math.min(...hs) <= 2, hs.join(', '));
+  }
   stopAt('practice');
   await click('#pins .pin[data-pin="6"]');
   for (const p of [1, 2, 3, 4, 5, 6, 7, 8, 9]) await click(`#pins .pin[data-pin="${p}"]`);
@@ -692,6 +727,9 @@ async function run() {
   // ---- Glossary pop-up & help ----
   await nav('#/help');
   check('help glossary rendered', D.querySelectorAll('.glossary dt').length >= 8);
+  check('Help folds its five logging questions', D.querySelectorAll('#helpFaq details').length === 5 && ![...D.querySelectorAll('#helpFaq details')].some((d) => d.open)
+    && text('#helpFaq summary') === 'Wrong pins?', text('#helpFaq'));
+  check('...and lists the newer terms', ['Rule of 31', 'Lane pair'].every((t) => [...D.querySelectorAll('.glossary dt')].some((dt) => dt.textContent.includes(t))), words($('.glossary')).slice(0, 80));
   await click('.info');
   check('info dialog opens', D.getElementById('infoDialog').open);
   await click('[data-close]');
@@ -775,12 +813,25 @@ async function run() {
     frame.style.width = width;
     await sleep(60);
   }
+  check('Settings is grouped under three headings', [...D.querySelectorAll('.page > h2.section')].map((h) => h.textContent).join() === 'Bowling,App,Your data', words($('.page')).slice(0, 60));
   stopAt('settings');
-  check('settings shows a message', text('#toast .toast-msg') === 'Left-handed lane view', text('#toast .toast-msg'));
-  // A new version taking over shows "App updated", replacing the older message.
+  check('settings shows a message', text('#toast .toast-msg') === 'Left-handed lane view' && $('#toast').classList.contains('show'), text('#toast .toast-msg'));
+  // A short message goes by itself after about 4 seconds...
+  await sleep(4000);
+  check('a message hides by itself after a few seconds', !$('#toast').classList.contains('show'));
+  // ...but not while a finger is on it; once let go, it hides 2.5 seconds later.
+  await click('[data-hand="R"]');
+  $('#toast').dispatchEvent(new W.PointerEvent('pointerdown', { bubbles: true }));
+  await sleep(4500);
+  check('a message stays while it is held', $('#toast').classList.contains('show') && text('#toast .toast-msg') === 'Right-handed lane view', text('#toast .toast-msg'));
+  $('#toast').dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true }));
+  await sleep(3000);
+  check('...and goes soon after it is let go', !$('#toast').classList.contains('show'));
+  await click('[data-hand="L"]');
+  // A new version taking over shows "App updated", replacing the older message. It stays.
   W.navigator.serviceWorker.dispatchEvent(new W.Event('controllerchange'));
   W.navigator.serviceWorker.dispatchEvent(new W.Event('controllerchange'));
-  await sleep(3500);
+  await sleep(9500);
   check('the update message stays until dismissed', $('#toast').classList.contains('show') && text('#toast .toast-msg').startsWith('App updated.'), text('#toast .toast-msg'));
   await click('#toast .toast-x');
   check('the × button dismisses the message', !$('#toast').classList.contains('show'));
@@ -886,6 +937,8 @@ async function run() {
   check('after the last ball it goes back to the summary', W.location.hash.startsWith('#/summary/') && text('#reviewBtn').includes('1 ball to fill in'), `${W.location.hash} ${text('#reviewBtn')}`);
   check('the message mentions the skipped ball', text('#toast .toast-msg').includes('1 ball you skipped'), text('#toast .toast-msg'));
   check('every ball in Frame by frame has an Edit button', D.querySelectorAll('.frames-review .shot-edit').length === 13, String(D.querySelectorAll('.frames-review .shot-edit').length));
+  check('...a pencil with a name for screen readers, no word', [...D.querySelectorAll('.frames-review .shot-edit')].every((b) => !b.textContent.trim() && b.querySelector('svg') && /^Edit frame \d+, ball \d$/.test(b.getAttribute('aria-label'))),
+    $('.frames-review .shot-edit')?.outerHTML.slice(0, 120));
   await click('.final .box[data-f="2"][data-s="0"]');
   await sleep(80);
   check('tapping a ball on the summary opens just that ball', text('.shot-head h2') === 'Editing · Frame 3 · Ball 1' && text('[data-act="saveEdit"]') === 'Save changes');
@@ -937,6 +990,21 @@ async function run() {
     const sep = db().sessions.filter((x) => x.date.startsWith('2026-09')).flatMap((x) => x.games);
     const oct = db().sessions.filter((x) => x.date.startsWith('2026-10')).flatMap((x) => x.games);
     check('Stats has six tabs that fit or scroll', D.querySelectorAll('[data-subtab]').length === 6 && $('.subtabs').scrollWidth >= $('.subtabs').clientWidth);
+    {
+      const width = frame.style.width;
+      frame.style.width = '360px';
+      await sleep(60);
+      await click('[data-subtab="overview"]');
+      const strip = $('.subtabs');
+      const fades = strip.scrollWidth > strip.clientWidth + 1 ? strip.classList.contains('more-right') && !strip.classList.contains('more-left') : true;
+      strip.scrollLeft = strip.scrollWidth;
+      strip.dispatchEvent(new W.Event('scroll'));
+      check('tabs past the edge fade, on the side they are', fades && (strip.scrollWidth <= strip.clientWidth + 1 || (strip.classList.contains('more-left') && !strip.classList.contains('more-right'))),
+        `${strip.scrollWidth}/${strip.clientWidth} ${strip.className}`);
+      check('a tapped tab gets no focus ring', D.activeElement !== $('[data-subtab="overview"]'));
+      frame.style.width = width;
+      await sleep(60);
+    }
     await click('[data-subtab="monthly"]');
     check('Monthly opens on the latest month', tabOn('monthly') && text('#monthName') === 'October 2026' && $('#monthNext').disabled, text('#monthName'));
     check('Monthly hides the date range filter', $('#fDays').hidden && W.getComputedStyle($('#fDays')).display === 'none');
@@ -1150,7 +1218,7 @@ async function run() {
     await nav('#/');
     check('Home marks league nights', D.querySelectorAll('.sessions .tag-league').length === 4);
     {
-      // The spreadsheet export marks league nights in a last column.
+      // The spreadsheet export marks league nights in a column, followed by the oil length and the lane of each frame.
       let blob = null;
       const make = URL.createObjectURL;
       const tap = HTMLAnchorElement.prototype.click;
@@ -1161,8 +1229,8 @@ async function run() {
         HTMLAnchorElement.prototype.click = tap;
       }
       const lines = blob ? (await blob.text()).replace(/^\uFEFF/, '').split('\r\n') : [];
-      check('the CSV ends with a league column, filled in for league nights', lines[0]?.endsWith(',session_notes,league')
-        && lines.some((l) => l.endsWith(',yes')) && lines.every((l) => l.split(',').length >= 20), lines[0]);
+      check('the CSV has a league column, filled in for league nights', lines[0]?.endsWith(',session_notes,league,oil_length_ft,frame_lane')
+        && lines.some((l) => /,yes,[^,]*,[^,]*$/.test(l)) && lines.every((l) => l.split(',').length >= 22), lines[0]);
     }
     await nav('#/stats');
     check('Stats offers League nights / Other bowling', !$('#fKind').hidden && D.querySelectorAll('#fKind option').length === 3);
@@ -1233,6 +1301,7 @@ async function run() {
     check('calendar has a cell for each day bowled', D.querySelectorAll('#calendar rect.cal-day').length === inRange, `${D.querySelectorAll('#calendar rect.cal-day').length} vs ${inRange}`);
     check('calendar days link to their session', !inRange || !!$(`#calendar a[href="#/session/${db().sessions.at(-1).id}"]`));
   }
+  check('the calendar key reads the same in light and dark', /^Gray = within \d+ pins of your average \(\d+\); the strongest red or blue = 15\+ pins off\./.test(text('#calendar .hint')), text('#calendar .hint'));
   stopAt('calendar');
   await click('[data-subtab="first"]');
   check('carry card shows strikes on pocket hits', text('#carry').includes('Strikes on pocket hits') && D.querySelectorAll('#carry .carry-list li').length > 0, text('#carry'));
@@ -1570,7 +1639,7 @@ async function run() {
       // A game's row without a frame number: the game column isn't "practice" and the frame column is empty.
       const scoreOnly = lines.slice(1).map((l) => l.split(',')).filter((f) => f[5] !== 'practice' && f[7] === '');
       check('the CSV has one row for each typed game without balls', scoreOnly.length === 4 && scoreOnly[0].slice(0, 7).join() === '2026-10-10,Other Lanes,,,Unknown,1,140'
-        && scoreOnly.every((f) => f.length === 21) && lines[0].includes(',speed_mph,ball_used,tags,') && lines.every((l) => l.split(',').length >= 21), scoreOnly.map((f) => f.join()).join(' | '));
+        && scoreOnly.every((f) => f.length === 23) && lines[0].includes(',speed_mph,ball_used,tags,') && lines.every((l) => l.split(",").length >= 23), scoreOnly.map((f) => f.join()).join(' | '));
     }
 
     // Typed scores only, over two months and today, with goals: every screen still works.
@@ -1886,6 +1955,142 @@ async function run() {
     await nav('#/stats');
     await click('[data-subtab="spares"]');
     check('and the leaves show up in Spares', !broke() && text('#leaves').includes('4-7-10') && !text('#leaves').includes('entered by their count'), text('#leaves').slice(0, 120));
+    await click('[data-subtab="overview"]');
+
+    // ---- My balls: saved once, picked with a tap ----
+    storage.restoreBackup(JSON.stringify({
+      settings: { seenVersion: SW_VERSION, log: 'all', last: { center: 'Pair Lanes', ball: 'Old house ball' } },
+      sessions: [{ id: 'p0', date: '2026-11-01', center: 'Other Alley', lane: '3', ball: 'Old house ball', games: [] }],
+    }));
+    await sleep(150);
+    await keepSkin();
+    await nav('#/settings');
+    check('Settings offers to add your balls', text('#ballsCard a') === 'Add your balls' && text('#ballsCard .hint').startsWith('Save the balls you own'), text('#ballsCard'));
+    await click('#ballsCard a');
+    await sleep(80);
+    check('My balls opens with an empty form', W.location.hash === '#/balls' && !$('#ballList') && $('#ballName').value === '' && $('[data-role="strike"]').classList.contains('on')
+      && $('[data-cover="reactive"]').classList.contains('on'));
+    await setField('#ballName', 'Phaze II');
+    await setField('#ballWeight', '15');
+    await click('[data-act="save"]');
+    await setField('#ballName', 'Pearl spare');
+    await click('[data-role="spare"]');
+    check('a spare ball starts as plastic', $('[data-cover="plastic"]').classList.contains('on'));
+    await click('[data-act="save"]');
+    await setField('#ballName', 'phaze ii');
+    await click('[data-act="save"]');
+    check('two balls saved, and a name can\'t be used twice', db().balls.map((b) => [b.name, b.weight, b.role, b.cover].join('/')).join() === 'Phaze II/15/strike/reactive,Pearl spare//spare/plastic'
+      && text('#toast .toast-msg') === 'You already have a ball called Phaze II', `${JSON.stringify(db().balls)} ${text('#toast .toast-msg')}`);
+    check('the list shows them', D.querySelectorAll('#ballList li').length === 2 && text('#ballList li').startsWith('Phaze II') && text('#ballList li').includes('Strike ball · 15 lb · Reactive · 0 games'), text('#ballList'));
+    stopAt('balls');
+
+    // The session form: the ball as chips, the pair chip on the lane box, the oil length's Rule of 31.
+    await nav('#/new');
+    $('#sessionMore').open = true;
+    check('the form offers your balls as chips: your only strike ball and spare ball picked', D.querySelectorAll('#ballPick .chip').length === 1 && D.querySelectorAll('#sparePick .chip').length === 1
+      && $('#ballPick [data-ball-pick="Phaze II"]').classList.contains('on') && !!$('#ballPick [data-ball-pick="Old house ball"]') === false
+      && $('#sparePick [data-spare-pick="Pearl spare"]').classList.contains('on') && !$('#ball') && text('#moreSub').startsWith('Phaze II'), text('#sessionMore summary'));
+    await setField('#lane', '13');
+    check('one lane typed offers its pair', !$('#lanePair').hidden && text('#lanePair') === 'Pair: 13-14', text('#lanePair'));
+    await click('#lanePair');
+    check('one tap fills in the pair', $('#lane').value === '13-14' && $('#lanePair').hidden, $('#lane').value);
+    $('#lane').value = '14 and 13';
+    $('#lane').dispatchEvent(new W.Event('change', { bubbles: true }));
+    check('a pair typed another way is tidied', $('#lane').value === '13-14', $('#lane').value);
+    check('the pattern length waits for a pattern', $('#oilLengthField').hidden);
+    $('#oil').value = 'Sport / league pattern';
+    $('#oil').dispatchEvent(new W.Event('change', { bubbles: true }));
+    await setField('#oilLength', '42');
+    check('the Rule of 31 for a 42-foot pattern', !$('#oilLengthField').hidden && text('#oilHint') === 'Rule of 31: aim for your ball to turn near board 11 (42 − 31).', text('#oilHint'));
+    stopAt('oillength');
+    $('#sessionForm').requestSubmit();
+    await sleep(120);
+    const pairSession = () => db().sessions.find((s) => s.center === 'Pair Lanes' && s.lane === '13-14');
+    check('the session keeps the pair, both balls and the length', pairSession()?.ball === 'Phaze II' && pairSession().spareBallName === 'Pearl spare' && pairSession().oilLength === 42
+      && db().settings.last.oilLength === 42, JSON.stringify(pairSession()));
+
+    // The game screen: which lane you're on, and your balls under Which ball.
+    check('the top bar says Lanes 13-14, and asks which lane you\'re on', text('.topbar .t2') === 'Pair Lanes · Lanes 13-14' && text('#laneNow').startsWith('Which lane are you on?')
+      && D.querySelectorAll('#laneNow .chip').length === 2, `${text('.topbar .t2')} | ${text('#laneNow')}`);
+    await click('#laneNow [data-lane="14"]');
+    const pg = () => pairSession().games.at(-1);
+    check('picking a lane saves where the game started', pg().startLane === '14' && text('#laneNow').startsWith('Now on lane 14') && text('#laneNow [data-act="laneHere"]') === 'On 13 instead', text('#laneNow'));
+    await click('#laneNow [data-act="laneHere"]');
+    check('one tap fixes it', pg().startLane === '13' && text('#laneNow').startsWith('Now on lane 13'), text('#laneNow'));
+    $('#more').open = true;
+    check('Which ball lists your balls, the session\'s ball picked', D.querySelectorAll('#moreBody [data-ball-id]').length === 2
+      && $('#moreBody [data-ball-id].on')?.textContent === 'Phaze II' && text('#moreSub') === 'optional · Phaze II', text('#moreSub'));
+    await ball([10]);
+    check('the ball is saved with your ball', pg().frames[0][0].ball === db().balls[0].id && pg().frames[0][0].spareBall === false, JSON.stringify(pg().frames[0][0]));
+    check('a spare starts with your spare ball, and frame 1 is still on lane 13', $('#moreBody [data-ball-id].on')?.textContent === 'Pearl spare' && text('#laneNow').startsWith('Now on lane 13'), text('#moreSub'));
+    await ball([]);
+    check('frame 2 is on the other lane', text('#laneNow').startsWith('Now on lane 14') && pg().frames[0][1].ball === db().balls[1].id && pg().frames[0][1].spareBall === true, text('#laneNow'));
+    stopAt('lanepair');
+    for (let i = 0; i < 11; i++) await ball([]);
+    check('the game is finished', pg().done, W.location.hash);
+    await nav(`#/session/${pairSession().id}`);
+    check('the session shows lane 13 vs 14', text('#pairSplit h3') === 'Lane 13 vs 14' && D.querySelectorAll('#pairSplit .kv-row').length === 2 && text('#pairSplit').includes('Lane 13'), text('#pairSplit'));
+    check('and its pair, balls and pattern length', text('.meta').includes('Lanes 13-14 · Phaze II · Pearl spare for spares · Sport / league pattern, 42 ft'), text('.meta'));
+    await click('[data-act="newgame"]');
+    await sleep(80);
+    check('the next game starts on the other lane', pg().startLane === '14' && text('#laneNow').startsWith('Now on lane 14'), text('#laneNow'));
+
+    // Lane notes: a note on the pair, one on the whole alley, all alleys at a glance.
+    await nav('#/');
+    check('Home has a Lane notes button', !!$('#laneNotesBtn'));
+    stopAt('lanehome');
+    await click('#laneNotesBtn');
+    await sleep(80);
+    check('it opens on the last alley', W.location.hash === '#/lanes' && text('.topbar .t2') === 'Pair Lanes' && text('#alleyRow') === 'Add a note about this alley', text('#alleyRow'));
+    await click('#alleyRow [data-act="alley"]');
+    check('an alley note hides the lane box', $('[data-kind="alley"]').classList.contains('on') && $('#noteLane').closest('.field').hidden);
+    await click('[data-verdict="avoid"]');
+    await setField('#noteText', 'Oily on weekends');
+    await click('[data-act="save"]');
+    check('the alley note is saved', db().laneNotes.some((n) => n.center === 'Pair Lanes' && n.lane === '' && n.verdict === 'avoid' && n.text === 'Oily on weekends')
+      && text('#alleyRow').startsWith('This alley · Avoid'), text('#alleyRow'));
+    await setField('#noteLane', '14-13');
+    await click('[data-lane-tag="Ball return"]');
+    await click('[data-act="save"]');
+    check('a note on the pair', db().laneNotes.some((n) => n.lane === '13-14' && n.tags.includes('Ball return')) && text('#laneList li').startsWith('Lanes 13-14'), text('#laneList'));
+    check('All your alleys lists both alleys, with what to avoid', D.querySelectorAll('#allAlleys .alley-pick').length === 2
+      && text('#allAlleys').includes('Avoid this alley'), text('#allAlleys'));
+    stopAt('alleys');
+    await click('#allAlleys .alley-pick:not(.on)');
+    check('tapping an alley opens it', text('.topbar .t2') !== 'Pair Lanes' && !$('#laneList'), text('.topbar .t2'));
+    await nav(`#/session/${pairSession().id}`);
+    check('the session shows the pair\'s note', text('#laneRow').startsWith('Lanes 13-14 · Ball return'), text('#laneRow'));
+    await nav('#/new');
+    check('the session form warns about the alley', text('#laneHint').startsWith('Avoid this alley') && $('#laneHint').classList.contains('warn'), text('#laneHint'));
+    await setField('#lane', '14');
+    check('...and shows the pair\'s note on either lane', text('#laneHint').includes('Your note on lanes 13-14: Ball return'), text('#laneHint'));
+
+    // Ball care: 60 games on a reactive ball is a surface refresh due. Another ball on another
+    // lane gives Stats something to compare.
+    {
+      const cur = db();
+      const strikes = Array.from({ length: 10 }, (_, f) => (f === 9 ? [{ standing: [] }, { standing: [] }, { standing: [] }] : [{ standing: [] }]));
+      const games = (n, pre) => Array.from({ length: n }, (_, i) => ({ id: `${pre}${i}`, frames: strikes }));
+      cur.sessions.push({ id: 'many', date: '2026-11-15', center: 'Pair Lanes', lane: '3', ball: 'Phaze II', games: games(60, 'm') },
+        { id: 'few', date: '2026-11-16', center: 'Pair Lanes', lane: '4', ball: 'Old house ball', games: games(2, 'f') });
+      storage.restoreBackup(JSON.stringify(cur));
+      await sleep(150);
+      await keepSkin();
+    }
+    await nav('#/balls');
+    check('My balls says the surface refresh is due', text('#ballList li .ball-due') === 'Surface refresh due', text('#ballList'));
+    await nav('#/settings');
+    check('so does Settings', text('#ballsDue').startsWith('Phaze II: surface refresh due'), text('#ballsDue'));
+    await nav('#/balls');
+    await click('#ballList [data-edit]');
+    check('editing the ball shows its care', text('#ballCare').includes('Surface refresh') && !!$('[data-care="surface"]'), text('#ballCare'));
+    await click('[data-care="surface"]');
+    check('marking it done starts the count again', db().balls[0].care.surface >= 60 && !$('#ballList li .ball-due'), JSON.stringify(db().balls[0].care));
+    await nav('#/stats');
+    await click('[data-subtab="first"]');
+    check('First ball compares balls and lanes', !broke() && clean() && D.querySelectorAll('#byBall tbody tr').length === 2 && text('#byBall').includes('Phaze II')
+      && D.querySelectorAll('#byLane tbody tr').length === 2, `${text('#byBall').slice(0, 80)} | ${text('#byLane').slice(0, 80)}`);
+    stopAt('byball');
     await click('[data-subtab="overview"]');
   }
 }

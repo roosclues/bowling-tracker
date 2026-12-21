@@ -1,13 +1,13 @@
 // Stats → First ball: best lines, how repeatable the shot is, where the ball hit, carry,
-// strikes in a row, game by game and ball speed.
+// strikes in a row, game by game, ball speed, and each of your balls and lanes compared.
 
 import { db } from '../../storage.js';
-import { speedBands, strikeChains, frameMap, frameTrend, FRAME_READ_GAMES, MAX_GAME_NO } from '../../stats.js';
+import { speedBands, strikeChains, frameMap, frameTrend, FRAME_READ_GAMES, MAX_GAME_NO, ballSplit, laneSplit, SPLIT_MIN } from '../../stats.js';
 import { barList } from '../../charts.js';
 import { miniPins } from '../../pins.js';
 import { HITS, infoButton, carryNote } from '../../terms.js';
 import { kvRow } from '../../ui.js';
-import { fmtPct, pct, plural, fmtSpeed, SPEED_UNITS } from '../../util.js';
+import { fmtPct, pct, plural, fmtSpeed, SPEED_UNITS, esc } from '../../util.js';
 import { hitCount, table, tile, NO_BALLS } from './parts.js';
 
 const MIN_COMBO = 3;
@@ -184,7 +184,53 @@ function speedCard(st) {
     </section>`;
 }
 
-export function body({ st }) {
+const SPLIT_ROWS = 8;
+
+// First balls with each of your balls, once two have enough to compare.
+function byBallCard(sessions) {
+  const rows = ballSplit(sessions, db.balls).filter((r) => r.n >= SPLIT_MIN).slice(0, SPLIT_ROWS);
+  if (rows.length < 2) return '';
+  return `
+    <section class="card" id="byBall">
+      <div class="card-h"><h3>By ball</h3>${infoButton('cover')}</div>
+      ${table(`
+        <thead><tr><th>Ball</th><th class="num">1st balls</th><th class="num">Strike</th><th class="num">Pocket</th><th class="num">Pins</th></tr></thead>
+        <tbody>${rows.map((r) => `
+          <tr>
+            <td class="name">${esc(r.name)}</td>
+            <td class="num">${r.n}</td>
+            <td class="num">${fmtPct(r.strikes, r.n)}</td>
+            <td class="num">${r.hitN ? fmtPct(r.pocket, r.hitN) : '–'}</td>
+            <td class="num">${(r.pins / r.n).toFixed(1)}</td>
+          </tr>`).join('')}</tbody>`)}
+      <p class="hint">The ball you picked for the session, or for each ball with What to log: Everything. A ball that strikes less here may just need a different line, or a surface refresh.</p>
+    </section>`;
+}
+
+// First balls and spares on each lane you've bowled enough on (a pair counts frame by frame,
+// once the game says which lane it started on).
+function byLaneCard(sessions) {
+  const rows = laneSplit(sessions).filter((r) => r.n >= SPLIT_MIN).slice(0, SPLIT_ROWS);
+  if (rows.length < 2) return '';
+  const centers = new Set(rows.map((r) => r.center.trim().toLowerCase()));
+  return `
+    <section class="card" id="byLane">
+      <div class="card-h"><h3>By lane</h3>${infoButton('lanePair')}</div>
+      ${table(`
+        <thead><tr><th>Lane</th><th class="num">1st balls</th><th class="num">Strike</th><th class="num">Spares</th><th class="num">Pins</th></tr></thead>
+        <tbody>${rows.map((r) => `
+          <tr>
+            <td class="name">${esc(r.lane)}${centers.size > 1 ? ` <small>${esc(r.center)}</small>` : ''}</td>
+            <td class="num">${r.n}</td>
+            <td class="num">${fmtPct(r.strikes, r.n)}</td>
+            <td class="num">${fmtPct(r.made, r.chances)}</td>
+            <td class="num">${(r.pins / r.n).toFixed(1)}</td>
+          </tr>`).join('')}</tbody>`)}
+      <p class="hint">A lane you keep doing badly on is worth a lane note, so you can ask for another one.</p>
+    </section>`;
+}
+
+export function body({ st, sessions }) {
   // Only typed scores in these games: just how the scores went from game to game.
   if (!st.firstBalls) return `${NO_BALLS}${byGameCard(st.byGame)}`;
   return `
@@ -200,5 +246,7 @@ export function body({ st }) {
       ${chainsCard(st)}
       ${frameMapCard(st)}
       ${byGameCard(st.byGame)}
-      ${speedCard(st)}`;
+      ${speedCard(st)}
+      ${byBallCard(sessions)}
+      ${byLaneCard(sessions)}`;
 }

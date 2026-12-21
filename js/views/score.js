@@ -155,9 +155,11 @@ export function render(root, sid, gid) {
     if (!s) {
       const { date, center } = place();
       const league = leagueOn && !!root.querySelector('#scoreLeague')?.checked;
-      s = addSession({ date, center, lane: '', ball: last.ball ?? '', oil: last.oil || 'Unknown', notes: '', league }, []);
+      s = addSession({
+        date, center, lane: '', ball: last.ball ?? '', spareBallName: last.spareBallName ?? '', oil: last.oil || 'Unknown', oilLength: last.oilLength ?? null, notes: '', league,
+      }, []);
       // Like starting a session: Home's "Bowl at" repeats the newest one.
-      if (s === db.sessions.at(-1)) db.settings.last = { center, ball: s.ball, oil: s.oil, league };
+      if (s === db.sessions.at(-1)) db.settings.last = { ...last, center, league };
       requestPersist();
     }
     let g = to.game;

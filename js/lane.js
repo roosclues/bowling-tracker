@@ -110,7 +110,7 @@ export function mountLane(container, { hand, value, onChange, breakpoint = true 
     for (const row of container.querySelectorAll('.lr-row')) {
       const k = row.dataset.k;
       row.querySelector('.lr-val').textContent = LABELS[k](value[k]);
-      row.classList.toggle('empty', value[k] == null);
+      row.classList.toggle('unset', value[k] == null);
     }
   }
 

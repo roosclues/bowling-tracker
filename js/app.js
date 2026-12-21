@@ -3,7 +3,7 @@
 import { db, save, currentGame, onExternalChange, loadProblem } from './storage.js';
 import { APP_VERSION } from './version.js';
 import { GLOSSARY } from './terms.js';
-import { go, toast, dismissToast, esc } from './util.js';
+import { go, toast, dismissToast, holdToast, esc } from './util.js';
 import { icon } from './ui.js';
 import { keepAwake } from './device.js';
 import * as home from './views/home.js';
@@ -19,6 +19,7 @@ import * as practice from './views/practice.js';
 import * as goals from './views/goals.js';
 import * as lanes from './views/lanes.js';
 import * as coach from './views/coach.js';
+import * as balls from './views/balls.js';
 
 const root = document.getElementById('view');
 
@@ -61,6 +62,7 @@ const routes = [
   [/^#\/goals$/, goals.render, 'home'],
   [/^#\/lanes$/, lanes.render, 'home'],
   [/^#\/coach$/, coach.render, 'coach'],
+  [/^#\/balls$/, balls.render, 'settings'],
   [/^#\/bowl$/, () => {
     const cur = currentGame();
     go(cur ? `#/game/${cur.session.id}/${cur.game.id}` : '#/new', { replace: true });
@@ -114,8 +116,13 @@ if (loadProblem) {
   alert(`Your saved data could not be read (${loadProblem.message}). A copy was kept on this phone. You can restore a backup from Settings.`);
 }
 
-// Messages stay until they're dismissed.
-document.querySelector('#toast .toast-x').addEventListener('click', dismissToast);
+// Messages hide by themselves (util.js toast), except while touched or focused; × hides them now.
+const toastEl = document.getElementById('toast');
+toastEl.querySelector('.toast-x').addEventListener('click', dismissToast);
+toastEl.addEventListener('pointerdown', () => holdToast(true));
+['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => toastEl.addEventListener(type, () => holdToast(toastEl.contains(document.activeElement))));
+toastEl.addEventListener('focusin', () => holdToast(true));
+toastEl.addEventListener('focusout', () => holdToast(false));
 
 // Glossary pop-up for every (i) button.
 const dialog = document.getElementById('infoDialog');
@@ -137,7 +144,8 @@ if ('serviceWorker' in navigator) {
   // A new version installs in the background; it takes over on the next launch.
   let hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) toast('App updated. Close and reopen it to use the new version.');
+    // This one stays until it's dismissed: it asks you to do something.
+    if (hadController) toast('App updated. Close and reopen it to use the new version.', { sticky: true });
     hadController = true;
   });
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

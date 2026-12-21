@@ -3,6 +3,8 @@
 import { pinsBefore, isFreshRack, isSplit, frameDone, scoreGame } from './scoring.js';
 import { spareAim, keyPin, adjustAim } from './spares.js';
 import { TAG } from './terms.js';
+import { parseLanes } from './lanenotes.js';
+import { ballById } from './balls.js';
 import { avg, pct, toSpeedUnit } from './util.js';
 
 // ---------- Cache ----------
@@ -32,6 +34,15 @@ function kept(name, sessions, work) {
   return cache.get(key);
 }
 
+// The lane a frame was bowled on: the session's lane, or on a pair, the lane the game started on
+// for frames 1, 3, 5, 7, 9 and the other one for 2, 4, 6, 8, 10. Null when that isn't known.
+export function laneOfFrame(session, game, frame) {
+  const lanes = parseLanes(session.lane);
+  if (lanes.length === 1) return lanes[0];
+  if (lanes.length !== 2 || !lanes.includes(game.startLane)) return null;
+  return frame % 2 === 0 ? game.startLane : lanes.find((l) => l !== game.startLane);
+}
+
 // Every recorded ball, with context.
 export function collectShots(sessions) {
   return kept('shots', sessions, () => shotsOf(sessions));
@@ -41,10 +52,11 @@ function shotsOf(sessions) {
   for (const session of sessions) {
     session.games.forEach((game, gi) => {
       game.frames.forEach((shots, frame) => {
+        const lane = laneOfFrame(session, game, frame);
         shots.forEach((shot, i) => {
           const before = pinsBefore(shots, i);
           out.push({
-            session, game, gameNo: gi + 1, frame, index: i, shot,
+            session, game, gameNo: gi + 1, frame, index: i, shot, lane,
             fresh: isFreshRack(shots, i),
             knocked: before.length - shot.standing.length,
             next: shots[i + 1] ?? null,
@@ -688,4 +700,53 @@ export function scoreSpread(stats) {
     pct150: pct(scores.filter((s) => s >= 150).length, scores.length),
     pct200: pct(scores.filter((s) => s >= 200).length, scores.length),
   };
+}
+
+// ---------- By ball and by lane ----------
+
+export const SPLIT_MIN = 10; // first balls a ball or lane needs before it's compared
+
+// First balls by the ball they were thrown with: the ball logged on that throw (one of
+// `balls`), else the session's ball. [{ name, n, strikes, pins, hitN, pocket }], most used first.
+export function ballSplit(sessions, balls) {
+  return kept(`balls:${balls.map((b) => `${b.id}=${b.name}`).join(',')}`, sessions, () => {
+    const map = new Map();
+    for (const x of collectShots(sessions)) {
+      if (!x.fresh) continue;
+      const name = ballById(balls, x.shot.ball)?.name ?? x.session.ball;
+      if (!name) continue;
+      const e = map.get(name) ?? { name, n: 0, strikes: 0, pins: 0, hitN: 0, pocket: 0 };
+      e.n++;
+      e.pins += x.knocked;
+      if (!x.shot.standing.length) e.strikes++;
+      if (x.shot.hit) {
+        e.hitN++;
+        if (x.shot.hit === 'pocket') e.pocket++;
+      }
+      map.set(name, e);
+    }
+    return [...map.values()].sort((a, b) => b.n - a.n);
+  });
+}
+
+// First balls and spares by the lane they were bowled on (laneOfFrame), per center:
+// [{ center, lane, n, strikes, pins, chances, made }], most bowled first.
+export function laneSplit(sessions) {
+  return kept('lanes', sessions, () => {
+    const map = new Map();
+    for (const x of collectShots(sessions)) {
+      if (!x.fresh || x.lane == null) continue;
+      const k = `${x.session.center.trim().toLowerCase()}|${x.lane}`;
+      const e = map.get(k) ?? { center: x.session.center, lane: x.lane, n: 0, strikes: 0, pins: 0, chances: 0, made: 0 };
+      e.n++;
+      e.pins += x.knocked;
+      if (!x.shot.standing.length) e.strikes++;
+      else if (x.next) {
+        e.chances++;
+        if (!x.next.standing.length) e.made++;
+      }
+      map.set(k, e);
+    }
+    return [...map.values()].sort((a, b) => b.n - a.n);
+  });
 }

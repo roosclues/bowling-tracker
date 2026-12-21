@@ -2,24 +2,30 @@
 //
 // db = {
 //   version: 1,
-//   settings: { hand: 'R'|'L', last: {center, ball, oil}, sessionsSinceBackup, lastBackup, keepAwake, haptics,
+//   settings: { hand: 'R'|'L', last: {center, ball, spareBallName, oil, oilLength, league}, sessionsSinceBackup, lastBackup, keepAwake, haptics,
 //               skin: 'classic'|'minimal', seenVersion, log: 'pins'|'line'|'all', speedUnit: 'kph'|'mph',
 //               goals: [{ key, target, reachedOn, reachedGame }],
 //               league: { on, base, pct, seasonStart, average } },
-//   sessions: [{ id, date, center, lane, ball, oil, notes, league,
-//                games: [{ id, frames: [[shot, ...] x10], done, score, typed }] }],
+//   sessions: [{ id, date, center, lane, ball, spareBallName, oil, oilLength, notes, league,
+//                games: [{ id, frames: [[shot, ...] x10], done, score, typed, startLane }] }],
+//     (lane: one lane "12" or a pair "13-14"; ball / spareBallName: names of your balls)
 //     (typed: the final score typed in for a game whose balls weren't all logged; left out otherwise)
+//     (startLane: on a pair, the lane frame 1 was bowled on; left out otherwise)
 //   practice: [{ id, date, leave: [pins], made, miss: 'left'|'right'|null, feet, target }]   (spare practice tries)
-//   laneNotes: [{ id, center, lane, verdict: 'avoid'|'good'|null, tags: [], text, date }]   (one per center + lane)
+//   laneNotes: [{ id, center, lane, verdict: 'avoid'|'good'|null, tags: [], text, date }]   (one per center + lane;
+//     lane '' is the note about the whole alley)
+//   balls: [{ id, name, weight, role, cover, retired, care: { surface, oil } }]   (your balls: see balls.js)
 // }
 // shot = { standing: [pins], feet, target, breakpoint, hit, speed (mph), tags: [], note }
-//   (plus spareBall: true/false when "which ball" was logged)
+//   (plus spareBall: true/false when "which ball" was logged, and ball: the id of one of your balls)
 //   (plus unknown: true on a ball entered by its count: `standing` then holds stand-in pins)
 
 import { scoreGame, knocked } from './scoring.js';
 import { normalizeDB, compactJSON } from './normalize.js';
-import { dataChanged } from './stats.js';
+import { dataChanged, laneOfFrame } from './stats.js';
 import { goalsCrossed } from './goals.js';
+import { startLaneAfter } from './lanenotes.js';
+import { ballById } from './balls.js';
 import { todayISO, uid } from './util.js';
 
 const KEY = 'bowltrack.v1';
@@ -125,7 +131,10 @@ export function moveGame(session, game, date, targetId = null) {
     into = session;
   } else {
     session.games.splice(session.games.indexOf(game), 1);
-    into = { id: uid(), date, center: session.center, lane: session.lane, ball: session.ball, oil: session.oil, notes: '', league: !!session.league, games: [game] };
+    into = {
+      id: uid(), date, center: session.center, lane: session.lane, ball: session.ball, spareBallName: session.spareBallName,
+      oil: session.oil, oilLength: session.oilLength, notes: '', league: !!session.league, games: [game],
+    };
     db.sessions.push(into);
   }
   for (const goal of db.settings.goals) {
@@ -146,8 +155,13 @@ export function currentGame() {
   return null;
 }
 
-export function newGame() {
-  return { id: uid(), frames: Array.from({ length: 10 }, () => []), done: false, score: 0 };
+// A new game. In `session`, on a pair of lanes, it starts on the other lane from the game before
+// (the usual league rule); the game screen shows that lane and one tap changes it.
+export function newGame(session = null) {
+  const game = { id: uid(), frames: Array.from({ length: 10 }, () => []), done: false, score: 0 };
+  const start = session && startLaneAfter(session);
+  if (start) game.startLane = start;
+  return game;
 }
 
 export function refreshScore(game) {
@@ -320,29 +334,32 @@ function csvCell(v) {
 
 export async function exportCSV({ share = false } = {}) {
   const header = ['date', 'center', 'lane', 'ball', 'oil', 'game', 'game_score', 'frame', 'ball_in_frame',
-    'pins_down', 'pins_left', 'feet_board', 'arrow_board', 'breakpoint_board', 'pin_hit', 'speed_mph', 'ball_used', 'tags', 'note', 'session_notes', 'league'];
-  const ballUsed = (shot) => (shot.spareBall == null ? '' : shot.spareBall ? 'spare' : 'strike');
+    'pins_down', 'pins_left', 'feet_board', 'arrow_board', 'breakpoint_board', 'pin_hit', 'speed_mph', 'ball_used', 'tags', 'note', 'session_notes', 'league',
+    'oil_length_ft', 'frame_lane'];
+  // Your ball's name when it was logged, else whether it was the spare ball or the strike ball.
+  const ballUsed = (shot) => ballById(db.balls, shot.ball)?.name ?? (shot.spareBall == null ? '' : shot.spareBall ? 'spare' : 'strike');
   const rows = [header];
   for (const s of db.sessions) {
     s.games.forEach((g, gi) => {
       g.frames.forEach((shots, fi) => {
         const k = knocked(shots);
+        const lane = laneOfFrame(s, g, fi) ?? '';
         shots.forEach((shot, si) => {
           rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, fi + 1, si + 1, k[si],
             shot.unknown ? 'unknown' : shot.standing.join(' '), shot.feet, shot.target, shot.breakpoint, shot.hit, shot.speed, ballUsed(shot),
-            (shot.tags || []).join('; '), shot.note, s.notes, s.league ? 'yes' : '']);
+            (shot.tags || []).join('; '), shot.note, s.notes, s.league ? 'yes' : '', s.oilLength, lane]);
         });
       });
       // A typed score with no balls logged: one row, so the game isn't missing from the file.
       if (g.typed != null && !g.frames.some((shots) => shots.length)) {
-        rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, ...Array(12).fill(''), s.notes, s.league ? 'yes' : '']);
+        rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, ...Array(12).fill(''), s.notes, s.league ? 'yes' : '', s.oilLength, '']);
       }
     });
   }
   // Spare practice tries follow, with "practice" in the game column.
   for (const p of db.practice) {
     rows.push([p.date, '', '', '', '', 'practice', '', '', 2, p.made ? p.leave.length : '',
-      p.made ? '' : p.leave.join(' '), p.feet, p.target, '', '', '', '', '', '', '', '']);
+      p.made ? '' : p.leave.join(' '), p.feet, p.target, '', '', '', '', '', '', '', '', '', '']);
   }
   const text = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
   await deliver(new Blob(['﻿' + text], { type: 'text/csv' }), `bowling-shots-${todayISO()}.csv`, share);

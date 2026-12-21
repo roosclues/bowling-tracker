@@ -6,7 +6,7 @@ import { goalStatus, GOAL_WINDOW, GOAL_MIN_GAMES } from '../goals.js';
 import { goalListHTML } from './goals.js';
 import { startSession } from './session.js';
 import { showLanes } from './lanes.js';
-import { laneWarning, notesAt } from '../lanenotes.js';
+import { laneWarning, hasAvoid } from '../lanenotes.js';
 import { sparkline } from '../charts.js';
 import { icon } from '../ui.js';
 import { logLabel } from '../terms.js';
@@ -85,9 +85,11 @@ export function render(root) {
   // Same center, ball and oil as last time: start in one tap, with the form one link away.
   const last = db.settings.last ?? {};
   const again = !cur && last.center;
-  // Lanes you've marked at that center, before you get a lane at the desk.
+  // The alley and lanes you've marked at that center, before you get a lane at the desk.
   const warn = again && laneWarning(db.laneNotes, last.center);
-  const avoid = warn && notesAt(db.laneNotes, last.center).some((n) => n.verdict === 'avoid');
+  const avoid = warn && hasAvoid(db.laneNotes, last.center);
+  // Lane notes, once there's an alley to note: always one tap away.
+  const lanesBtn = db.sessions.length || db.laneNotes.length;
 
   const ctas = `
     ${cur ? `<a class="btn primary block big" href="#/game/${cur.session.id}/${cur.game.id}">${icon('ball')} Continue game · ${cur.game.score}</a>` : ''}
@@ -96,10 +98,11 @@ export function render(root) {
       <p class="hero-foot" id="bowlAgainInfo">${[db.settings.league.on && last.league && 'League night', last.ball && esc(last.ball), logLabel(db.settings.log)].filter(Boolean).join(' · ')}</p>
       ${warn ? `<a class="hero-foot lane-warn${avoid ? ' warn' : ''}" id="laneWarn" href="#/lanes" data-act="lanes">${warn}</a>` : ''}` : ''}
     <a class="btn ${cur || again ? 'on-dark' : 'primary'} block big" href="#/new">${icon('plus')} ${again ? 'New session…' : 'New session'}</a>
-    <div class="actions-row">
-      <a class="btn on-dark" href="#/practice">${icon('target', 20)} Spare practice</a>
-      <a class="btn on-dark" href="#/score" id="addScore">${icon('edit', 20)} Add a score</a>
-      ${offerGoals ? `<a class="btn on-dark" href="#/goals">${icon('flag', 20)} Set a goal</a>` : ''}
+    <div class="actions-row quick">
+      <a class="btn on-dark" href="#/practice">${icon('target', 20)}<span>Spare practice</span></a>
+      <a class="btn on-dark" href="#/score" id="addScore">${icon('edit', 20)}<span>Add a score</span></a>
+      ${lanesBtn ? `<a class="btn on-dark" href="#/lanes" data-act="lanes" id="laneNotesBtn">${icon('note', 20)}<span>Lane notes</span></a>` : ''}
+      ${offerGoals ? `<a class="btn on-dark" href="#/goals">${icon('flag', 20)}<span>Set a goal</span></a>` : ''}
     </div>
     ${practiceToday()}`;
 
@@ -177,7 +180,10 @@ export function render(root) {
       e.preventDefault();
       showLanes({ center: last.center });
     } else if (act === 'again' && once()) {
-      startSession({ date: todayISO(), center: last.center, lane: '', ball: last.ball ?? '', oil: last.oil || 'Unknown', notes: '', league: !!last.league });
+      startSession({
+        date: todayISO(), center: last.center, lane: '', ball: last.ball ?? '', spareBallName: last.spareBallName ?? '',
+        oil: last.oil || 'Unknown', oilLength: last.oilLength ?? null, notes: '', league: !!last.league,
+      });
     }
   };
 }

@@ -1,6 +1,6 @@
 # Bowling Tracker
 
-A phone app (Progressive Web App) for logging every ball you bowl: pins left, where your feet started, which arrow the ball crossed, the breakpoint, pin hit, speed and how it felt. It works out your score, shows which feet + arrow lines get you the most strikes, suggests where to aim for each spare (adjusted to how your own tries went), and has a spare practice mode, goals, lane notes for lanes to avoid, and a built-in coach that gives advice before, during and after a session.
+A phone app (Progressive Web App) for logging every ball you bowl: pins left, where your feet started, which arrow the ball crossed, the breakpoint, pin hit, speed and how it felt. It works out your score, shows which feet + arrow lines get you the most strikes, suggests where to aim for each spare (adjusted to how your own tries went), and has a spare practice mode, goals, your own balls with care reminders, lane notes for the alleys and lanes to avoid, and a built-in coach that gives advice before, during and after a session.
 
 Plain HTML, CSS and JavaScript, with no build step and no dependencies. Data stays on the phone (browser localStorage), with backup/restore and CSV export in Settings.
 
@@ -62,7 +62,8 @@ On the Samsung phone, open the link in Chrome or Samsung Internet, then use the 
 | `js/milestones.js` | Milestones (first 200 game, 100 games bowled…) and the game where each was reached |
 | `js/spares.js` | Spare aiming (3-6-9 system) from the bowler's strike line, adjusted by their own tries |
 | `js/coach.js` | The coach: before/during/after messages, reading a leave as a light or high hit, and answers to the questions you can tap |
-| `js/lanenotes.js` | Lane notes (Avoid / Good, problems, a note per center and lane) and the reminders built from them |
+| `js/lanenotes.js` | Lane numbers and pairs (13-14), lane notes (Avoid / Good, problems, a note per alley, lane or pair) and the reminders built from them |
+| `js/balls.js` | The bowler's own balls and the ball care rules (games since the last surface refresh or oil extraction) |
 | `js/lane.js`, `js/pins.js` | Tappable lane and pin-deck pickers |
 | `js/lanemap.js` | To-scale lane on the Help screen |
 | `js/changelog.js`, `js/version.js` | Update history and the current version (shown in Settings) |

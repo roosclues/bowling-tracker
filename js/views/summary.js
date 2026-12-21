@@ -17,6 +17,7 @@ import { esc, fmtPct, go, avg, plural, fmtSpeed, toast, tapGuard } from '../util
 import { topbar, icon, tipsHTML } from '../ui.js';
 import { reopenLastBall, ballsWithoutLine, resetEntry } from './game.js';
 import { showLanes, laneNoteRow } from './lanes.js';
+import { ballById } from '../balls.js';
 import { showStatsTab } from './stats.js';
 import { milestones, milestonesForGame } from '../milestones.js';
 import { shareGame, gameSummaryLine } from '../share.js';
@@ -45,7 +46,9 @@ function shotRow(shots, i, m, f) {
   if (s.target != null) parts.push(`Arrow ${s.target}`);
   if (s.breakpoint != null) parts.push(`Breakpoint ${s.breakpoint}`);
   if (s.hit) parts.push(hitLabel(s.hit));
-  if (s.spareBall) parts.push('Spare ball');
+  const ball = ballById(db.balls, s.ball);
+  if (ball) parts.push(esc(ball.name));
+  else if (s.spareBall) parts.push('Spare ball');
   if (s.speed != null) parts.push(fmtSpeed(s.speed, db.settings.speedUnit));
   const split = fresh && seen && isSplit(s.standing);
   let result = fresh ? 'Strike' : 'Spare';
@@ -62,7 +65,7 @@ function shotRow(shots, i, m, f) {
         ${(s.tags?.length || s.note) ? `<div class="sub">${[...(s.tags ?? []), s.note].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
         ${missed ? `<a class="link" href="#/practice/${s.standing.join('-')}">Practice the ${s.standing.join('-')} →</a>` : ''}
       </div>
-      <button type="button" class="link shot-edit" data-f="${f}" data-s="${i}" aria-label="Edit frame ${f + 1}, ball ${i + 1}">Edit</button>
+      <button type="button" class="shot-edit" data-f="${f}" data-s="${i}" aria-label="Edit frame ${f + 1}, ball ${i + 1}">${icon('edit', 18)}</button>
     </div>`;
 }
 
@@ -119,7 +122,7 @@ export function render(root, sid, gid) {
       </section>`;
   const seriesLine = series !== null ? `<p class="meta center" id="series">3-game series: <strong>${series}</strong></p>` : '';
   const nextUp = `
-      ${laneNoteRow(session)}
+      <div class="next-up">${laneNoteRow(session)}</div>
       <div class="actions-row">
         <button class="btn primary" data-act="another">${icon('plus')} Another game</button>
         <a class="btn" href="#/">Done for today</a>
@@ -214,10 +217,10 @@ export function render(root, sid, gid) {
       save();
       go(`#/game/${sid}/${gid}`, { replace: true });
     } else if (act === 'lanenote') {
-      showLanes({ center: session.center, lane: session.lane, sid, back: `#/summary/${sid}/${gid}` });
+      showLanes({ center: session.center, lane: e.target.closest('[data-act]').dataset.lane ?? session.lane, sid, back: `#/summary/${sid}/${gid}` });
     } else if (act === 'another') {
       const open = session.games.find((g) => !g.done);
-      const g = open ?? newGame();
+      const g = open ?? newGame(session);
       if (!open) session.games.push(g);
       save();
       go(`#/game/${sid}/${g.id}`);

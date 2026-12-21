@@ -9,8 +9,9 @@ import { recentStats, goalStatus, goalText } from './goals.js';
 import { tips, bestCombo } from './tips.js';
 import { frameDone } from './scoring.js';
 import { MIRROR, DEFAULT_LINE } from './spares.js';
-import { TAG, carryNote } from './terms.js';
-import { notesAt } from './lanenotes.js';
+import { TAG, carryNote, ruleOf31 } from './terms.js';
+import { notesAt, alleyNote } from './lanenotes.js';
+import { careReminders, careText } from './balls.js';
 import { pct, plural, todayISO, toSpeedUnit, SPEED_UNITS } from './util.js';
 
 const board = (b) => Math.min(39, Math.max(1, b));
@@ -104,9 +105,9 @@ export function gameRead(game, session, db) {
     }
     : {
       title: 'First ball coming up',
-      text: line
+      text: (line
         ? `Start on your line: feet ${line.feet}, arrow ${line.target}. Breathe, set up the same way every time, and watch the arrow until the ball rolls over it.`
-        : startText(hand),
+        : startText(hand)) + oilText(session),
     };
 
   const moves = [];
@@ -156,6 +157,12 @@ export function nowAdvice(game, session, db) {
 
 // ---------- Before and after ----------
 
+// " On this 42-foot pattern, …" from the Rule of 31, or '' when the session has no length.
+function oilText(session) {
+  const board = ruleOf31(session?.oilLength ?? null);
+  return board == null ? '' : ` On this ${session.oilLength}-foot pattern, the Rule of 31 says your ball should turn near board ${board}: pick a line that sends it out there, then adjust from what it does.`;
+}
+
 function startText(hand) {
   const side = sides(hand);
   return `Stand with your sliding foot on the center dot (board ${DEFAULT_LINE.feet}) and roll the ball over the 2nd arrow (board ${DEFAULT_LINE.target}). `
@@ -204,9 +211,25 @@ export function brief(db, center) {
   if (tip) items.push({ ...tip, title: `Work on: ${tip.title}` });
   const goal = goalStatus(db.sessions, db.settings.goals).filter((s) => !s.met && s.value != null).sort((a, b) => b.progress - a.progress)[0];
   if (goal) items.push({ title: 'Your goal', text: `${goalText(goal.goal)}: you're at ${goal.type.fmt(goal.value)} over your last ${plural(goal.games, 'game')}.` });
+  const alley = center ? alleyNote(db.laneNotes, center) : null;
+  if (alley?.verdict === 'avoid') {
+    items.push({ title: 'This alley', text: `Your notes say to avoid ${center}${alley.text ? `: "${alley.text}"` : ''}. Somewhere else today?`, link: { href: '#/lanes', label: 'Lane notes' } });
+  }
   const avoid = center ? notesAt(db.laneNotes, center).filter((n) => n.verdict === 'avoid').map((n) => n.lane) : [];
   if (avoid.length) {
-    items.push({ title: 'Lanes to avoid', text: `Your lane notes say to avoid ${avoid.length === 1 ? 'lane' : 'lanes'} ${avoid.join(', ')} here. Ask for another lane at the desk.`, link: { href: '#/lanes', label: 'Lane notes' } });
+    items.push({ title: 'Lanes to avoid', text: `Your lane notes say to avoid ${avoid.length === 1 && !/\D/.test(avoid[0]) ? 'lane' : 'lanes'} ${avoid.join(', ')} here. Ask for another lane at the desk.`, link: { href: '#/lanes', label: 'Lane notes' } });
+  }
+  // A ball that's due for care: the first one, so the brief stays short.
+  const [care] = careReminders(db.balls, db.sessions);
+  if (care) {
+    const c = care.care[0];
+    items.push({
+      title: 'Ball care',
+      text: `Your ${care.ball.name} has ${careText(c)}. ${c.key === 'oil'
+        ? 'It has soaked up lane oil and hooks less: a pro shop can take it out, or soak it in hot water.'
+        : 'Its surface has worn smooth and it hooks less: a pro shop refresh takes minutes, or use a pad at home.'}`,
+      link: { href: '#/balls', label: 'My balls' },
+    });
   }
   items.push(WARM_UP);
   return items;
@@ -438,7 +461,14 @@ function workOnItems(db) {
 // The coach's answer to question `key` (from questions()).
 export function answer(key, db, ctx) {
   if (key === 'now') return ctx.when === 'during' ? nowAdvice(ctx.game, ctx.session, db) : workOnItems(db);
-  if (key === 'line') return [...lineItems(db, ctx.session?.center ?? ctx.center ?? ''), ...(ctx.when === 'during' ? [] : [WARM_UP])];
+  if (key === 'line') {
+    const oil = oilText(ctx.session);
+    return [
+      ...lineItems(db, ctx.session?.center ?? ctx.center ?? ''),
+      ...(oil ? [{ title: 'Rule of 31', text: oil.trim() }] : []),
+      ...(ctx.when === 'during' ? [] : [WARM_UP]),
+    ];
+  }
   if (key.startsWith('leave:')) return leaveItems(db, key.slice(6).split('-').map(Number));
   if (key === 'strikes') return strikeItems(db);
   if (key === 'spares') return spareItems(db);

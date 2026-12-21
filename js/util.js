@@ -106,15 +106,51 @@ export function tapGuard(ms = 350) {
   };
 }
 
-// Shows a message that stays until it's dismissed with its × button (or replaced by a newer one).
-export function toast(message) {
+// Shows a message at the bottom of the screen. It hides by itself after long enough to read it
+// (about 4 seconds for a few words, up to 9 for a long one), but not while a finger is on it or
+// it has the keyboard focus. `sticky` messages (a new version of the app) stay until they're
+// dismissed with the × button. A newer message replaces the one showing.
+let toastTimer = 0;
+let toastLeft = 0;  // ms still to show, kept while the timer is paused
+let toastHeld = false;
+const readTime = (message) => Math.min(9000, Math.max(3500, 2500 + 60 * message.length));
+
+function startToastTimer() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (toastLeft > 0 && !toastHeld) toastTimer = setTimeout(dismissToast, toastLeft);
+}
+
+export function toast(message, { sticky = false } = {}) {
   const el = document.getElementById('toast');
   el.querySelector('.toast-msg').textContent = message;
   el.classList.add('show');
+  toastLeft = sticky ? 0 : readTime(message);
+  startToastTimer();
 }
 
 export function dismissToast() {
-  document.getElementById('toast').classList.remove('show');
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  toastLeft = 0;
+  toastHeld = false;
+  const el = document.getElementById('toast');
+  // The × keeps the focus otherwise, which would hold the next message on screen.
+  if (el.contains(document.activeElement)) document.activeElement.blur();
+  el.classList.remove('show');
+}
+
+// While the message is touched or focused it stays; once it's let go it hides 2.5 seconds later.
+export function holdToast(held) {
+  if (held === toastHeld) return;
+  toastHeld = held;
+  if (held) {
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+  } else if (toastLeft > 0) {
+    toastLeft = 2500;
+    startToastTimer();
+  }
 }
 
 // Navigate. Use { replace: true } for redirects so the phone's Back button skips them

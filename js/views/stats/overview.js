@@ -11,7 +11,7 @@ const ROLL_FROM = 6;     // games before the rolling average is drawn
 const COST_SHOWN = 5;    // pins a game that missed spares must cost before Overview mentions it
 const COST_MIN_GAMES = 3; // ...and the finished games it needs first
 const CAL_NEAR = 5;  // pins from your average for the lighter calendar shades
-const CAL_FAR = 15;  // ...and for the darkest
+const CAL_FAR = 15;  // ...and for the strongest color
 let trendBy = null; // 'session' or 'game'; picked automatically until you choose
 let trend = null; // the score chart card, drawn once it is on the page
 
@@ -85,7 +85,7 @@ function calendarCard(sessions, st) {
         ${[0, 1, 2, 3, 4].map((l) => `<i class="cal-${l}"></i>`).join('')}
         <span>Above</span>
       </div>
-      <p class="hint">Middle shade = within ${CAL_NEAR - 1} pins of your average (${Math.round(st.average)}); darkest = ${CAL_FAR}+ pins off. Tap a day to open it.</p>
+      <p class="hint">Gray = within ${CAL_NEAR - 1} pins of your average (${Math.round(st.average)}); the strongest red or blue = ${CAL_FAR}+ pins off. Tap a day to open it.</p>
     </section>`;
 }
 

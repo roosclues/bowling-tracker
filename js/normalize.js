@@ -7,7 +7,8 @@ import { frameDone, pinsBefore, scoreGame, gameDone, maxScore, leaveUnknown, ALL
 import { LEAGUE_DEFAULTS } from './league.js';
 import { GOAL_TYPES } from './goals.js';
 import { HITS, LOG_LEVELS, LANE_TAGS } from './terms.js';
-import { laneKey } from './lanenotes.js';
+import { laneKey, fmtLanes, pairLanes } from './lanenotes.js';
+import { COVERS, ROLES, MAX_BALLS } from './balls.js';
 import { uid, todayISO } from './util.js';
 
 const ID = /^\w{1,40}$/;
@@ -32,7 +33,7 @@ function freshId(id, seen) {
 // all of a known rack. A strike, a spare and "all still up" are known exactly, unless the pins
 // it was thrown at were stand-ins themselves (`fromUnknown`: the ball before it was entered by
 // its count). A ball after such a one can still have its own pins: they were seen.
-function normShot(raw, before, fromUnknown = false) {
+function normShot(raw, before, fromUnknown = false, ballIds = new Set()) {
   const r = isObj(raw) ? raw : {};
   const allowed = new Set(before);
   const standing = [...new Set(Array.isArray(r.standing) ? r.standing : [])]
@@ -49,19 +50,21 @@ function normShot(raw, before, fromUnknown = false) {
     speed: num(r.speed, 0, 40),
     // Thrown with the spare ball (true) or the strike ball (false), when that was logged.
     ...(typeof r.spareBall === 'boolean' ? { spareBall: r.spareBall } : {}),
+    // Which of your balls it was (db.balls), when that was logged.
+    ...(typeof r.ball === 'string' && ballIds.has(r.ball) ? { ball: r.ball } : {}),
     tags: Array.isArray(r.tags) ? r.tags.filter((t) => typeof t === 'string').slice(0, 12).map((t) => t.slice(0, 40)) : [],
     note: text(r.note, 200),
   };
 }
 
-function normFrames(raw) {
+function normFrames(raw, ballIds) {
   const frames = Array.from({ length: 10 }, () => []);
   const src = Array.isArray(raw) ? raw : [];
   for (let f = 0; f < 10; f++) {
     const shots = frames[f];
     for (const rawShot of Array.isArray(src[f]) ? src[f] : []) {
       if (frameDone(f, shots)) break;
-      shots.push(normShot(rawShot, pinsBefore(shots, shots.length), leaveUnknown(shots, shots.length)));
+      shots.push(normShot(rawShot, pinsBefore(shots, shots.length), leaveUnknown(shots, shots.length), ballIds));
     }
     // Balls in later frames are impossible until this frame is finished.
     if (!frameDone(f, shots)) break;
@@ -72,32 +75,65 @@ function normFrames(raw) {
 // A game is finished when its ten frames are, or when its final score was typed in (`typed`)
 // because not every ball was logged. A typed score on a complete game isn't needed, and one
 // below what the logged frames already add up to, or above what they still allow, is
-// impossible: those are dropped.
-function normGame(raw, seen) {
+// impossible: those are dropped. `pair`: the session's two lanes when it's on a pair; the game
+// keeps the lane it started on (startLane) only then.
+function normGame(raw, seen, ballIds, pair) {
   const r = isObj(raw) ? raw : {};
-  const frames = normFrames(r.frames);
+  const frames = normFrames(r.frames, ballIds);
   const complete = gameDone(frames);
   const logged = scoreGame(frames).total;
   const typed = complete ? null : int(r.typed, logged, maxScore(frames));
   const game = { id: freshId(r.id, seen), frames, done: complete || typed != null, score: typed ?? logged };
   if (typed != null) game.typed = typed;
+  if (pair && pair.includes(String(r.startLane))) game.startLane = String(r.startLane);
   return game;
 }
 
-function normSession(raw, seen) {
+// A session's lane is one lane or a pair ("13-14"), written one way (fmtLanes).
+function normSession(raw, seen, ballIds) {
   if (!isObj(raw) || !Array.isArray(raw.games)) throw new Error('The backup file looks damaged.');
   const gameIds = new Set();
+  const lane = fmtLanes(text(raw.lane, 20)).slice(0, 20);
+  const pair = pairLanes(lane);
   return {
     id: freshId(raw.id, seen),
     date: date(raw.date) ?? todayISO(),
     center: text(raw.center, 80),
-    lane: text(raw.lane, 10),
+    lane,
     ball: text(raw.ball, 80),
+    spareBallName: text(raw.spareBallName, 80),
     oil: text(raw.oil, 40) || 'Unknown',
+    // The oil pattern's length in feet, when known (for the Rule of 31).
+    oilLength: int(raw.oilLength, OIL_MIN, OIL_MAX),
     notes: text(raw.notes, 1000),
     league: raw.league === true,
-    games: raw.games.map((g) => normGame(g, gameIds)),
+    games: raw.games.map((g) => normGame(g, gameIds, ballIds, pair)),
   };
+}
+
+export const OIL_MIN = 30;
+export const OIL_MAX = 52;
+
+// Your balls. A ball needs a name; at most MAX_BALLS are kept.
+function normBalls(raw, seen) {
+  const out = [];
+  for (const b of Array.isArray(raw) ? raw : []) {
+    if (!isObj(b)) continue;
+    const name = text(b.name, 40).trim();
+    if (!name || out.length >= MAX_BALLS) continue;
+    const role = ROLES.some((r) => r.key === b.role) ? b.role : 'strike';
+    const care = isObj(b.care) ? b.care : {};
+    out.push({
+      id: freshId(b.id, seen),
+      name,
+      weight: int(b.weight, 6, 16),
+      role,
+      cover: COVERS.some((c) => c.key === b.cover) ? b.cover : role === 'spare' ? 'plastic' : 'reactive',
+      retired: b.retired === true,
+      care: { surface: int(care.surface, 0, 1e6), oil: int(care.oil, 0, 1e6) },
+    });
+  }
+  return out;
 }
 
 // One spare-practice try: the leave you tried, whether you made it (or which way it missed),
@@ -118,12 +154,12 @@ function normAttempt(raw, seen) {
   };
 }
 
-// A lane note. Lane notes without a lane are dropped, and the newest note wins when a
-// center and lane have more than one.
+// A lane note: about one lane or a pair, or with no lane, about the whole alley (that one
+// needs a center). The newest note wins when a center and lane have more than one.
 function normLaneNote(raw, seen) {
   if (!isObj(raw)) return null;
-  const lane = text(raw.lane, 10).trim();
-  if (!lane) return null;
+  const lane = fmtLanes(text(raw.lane, 20)).slice(0, 20);
+  if (!lane && !text(raw.center, 80).trim()) return null;
   const tags = Array.isArray(raw.tags) ? raw.tags : [];
   return {
     id: freshId(raw.id, seen),
@@ -175,7 +211,7 @@ function normLeague(raw) {
 // The database as JSON, without a ball's empty details (no feet, no tags, no note...): about 60%
 // smaller, which keeps years of games well inside the browser's storage limit. normalizeDB
 // fills them back in when the data is read.
-const SHOT_DETAILS = new Set(['feet', 'target', 'breakpoint', 'hit', 'speed', 'spareBall', 'tags', 'note']);
+const SHOT_DETAILS = new Set(['feet', 'target', 'breakpoint', 'hit', 'speed', 'spareBall', 'ball', 'tags', 'note']);
 function leaveOutEmpty(key, value) {
   const empty = value === null || value === '' || (Array.isArray(value) && value.length === 0);
   return empty && SHOT_DETAILS.has(key) && Array.isArray(this.standing) ? undefined : value;
@@ -190,13 +226,18 @@ export function normalizeDB(data) {
   const s = isObj(data.settings) ? data.settings : {};
   const last = isObj(s.last) ? s.last : {};
   const seen = new Set();
-  const sessions = data.sessions.map((x) => normSession(x, seen)).sort((a, b) => a.date.localeCompare(b.date));
+  const balls = normBalls(data.balls, seen);
+  const ballIds = new Set(balls.map((b) => b.id));
+  const sessions = data.sessions.map((x) => normSession(x, seen, ballIds)).sort((a, b) => a.date.localeCompare(b.date));
   const gameIds = new Set(sessions.flatMap((x) => x.games.map((g) => g.id)));
   return {
     version: 1,
     settings: {
       hand: s.hand === 'L' ? 'L' : 'R',
-      last: { center: text(last.center, 80), ball: text(last.ball, 80), oil: text(last.oil, 40), league: last.league === true },
+      last: {
+        center: text(last.center, 80), ball: text(last.ball, 80), spareBallName: text(last.spareBallName, 80),
+        oil: text(last.oil, 40), oilLength: int(last.oilLength, OIL_MIN, OIL_MAX), league: last.league === true,
+      },
       sessionsSinceBackup: int(s.sessionsSinceBackup, 0, 1e6) ?? 0,
       lastBackup: date(s.lastBackup),
       keepAwake: s.keepAwake !== false,
@@ -213,5 +254,6 @@ export function normalizeDB(data) {
     sessions,
     practice: (Array.isArray(data.practice) ? data.practice : []).slice(-20000).map((x) => normAttempt(x, seen)).filter(Boolean),
     laneNotes: normLaneNotes(data.laneNotes, seen),
+    balls,
   };
 }
