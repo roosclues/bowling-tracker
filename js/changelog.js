@@ -11,6 +11,13 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261222-0848',
+    title: 'Bowling Tracker is now Tenpin Notebook',
+    items: [
+      "The app has a new name: Tenpin Notebook. You'll see it on Home, under the icon on your home screen (it may take a day for your phone to change it) and on the game pictures you share. Nothing else changes, and all your games stay as they are.",
+    ],
+  },
+  {
     version: 'v20261221-1803',
     title: 'Your balls, lane pairs, alley notes, and messages that go away',
     items: [

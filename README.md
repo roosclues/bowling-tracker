@@ -1,4 +1,4 @@
-# Bowling Tracker
+# Tenpin Notebook
 
 A phone app (Progressive Web App) for logging every ball you bowl: pins left, where your feet started, which arrow the ball crossed, the breakpoint, pin hit, speed and how it felt. It works out your score, shows which feet + arrow lines get you the most strikes, suggests where to aim for each spare (adjusted to how your own tries went), and has a spare practice mode, goals, your own balls with care reminders, lane notes for the alleys and lanes to avoid, and a built-in coach that gives advice before, during and after a session.
 
@@ -74,3 +74,7 @@ On the Samsung phone, open the link in Chrome or Samsung Internet, then use the 
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and install info |
 | `tools/bump_version.py` | Run before each publish (see Updates) |
 | `tools/make_icons.py` | Regenerates the icons |
+
+## License
+
+Copyright © 2026 roosclues. All rights reserved. You may look at this code on GitHub, but you may not copy, modify, host or share it without written permission. See [LICENSE](LICENSE). The Inter font in `fonts/` has its own license (`fonts/OFL.txt`).

@@ -109,7 +109,7 @@ export function render(root) {
   root.innerHTML = `
     <header class="topbar brand">
       <span class="logo">${icon('ball', 22)}</span>
-      <div class="tb-title"><div class="t1">Bowling Tracker</div></div>
+      <div class="tb-title"><div class="t1">Tenpin Notebook</div></div>
     </header>
     <div class="page">
       ${whatsNew ? `

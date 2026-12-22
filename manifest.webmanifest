@@ -1,6 +1,6 @@
 {
-  "name": "Bowling Tracker",
-  "short_name": "Bowling",
+  "name": "Tenpin Notebook",
+  "short_name": "Tenpin",
   "description": "Track bowling scores, feet position, target arrow and more, ball by ball.",
   "start_url": "./",
   "scope": "./",

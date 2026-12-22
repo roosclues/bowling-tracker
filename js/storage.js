@@ -295,7 +295,7 @@ export function restoreBackup(text) {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('This file is not a Bowling Tracker backup.');
+    throw new Error('This file is not a Tenpin Notebook backup.');
   }
   const clean = normalizeDB(data);
   try { localStorage.setItem(PREV_KEY, compactJSON(db)); } catch { /* storage full */ }

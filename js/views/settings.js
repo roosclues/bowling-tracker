@@ -189,7 +189,7 @@ export function render(root) {
         <button class="btn danger block" data-act="wipe">${icon('trash', 20)} Delete all data</button>
       </section>
 
-      <p class="meta center">Bowling Tracker · works offline · <a href="#/help">Help</a></p>
+      <p class="meta center">Tenpin Notebook · works offline · <a href="#/help">Help</a><br>© 2026 roosclues</p>
     </div>`;
 
   (async () => {

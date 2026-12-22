@@ -220,9 +220,9 @@ export function compactJSON(data, space) {
   return JSON.stringify(data, leaveOutEmpty, space);
 }
 
-// Throws if `data` isn't a Bowling Tracker database at all; otherwise returns a clean copy.
+// Throws if `data` isn't a Tenpin Notebook database at all; otherwise returns a clean copy.
 export function normalizeDB(data) {
-  if (!isObj(data) || !Array.isArray(data.sessions)) throw new Error('This file is not a Bowling Tracker backup.');
+  if (!isObj(data) || !Array.isArray(data.sessions)) throw new Error('This file is not a Tenpin Notebook backup.');
   const s = isObj(data.settings) ? data.settings : {};
   const last = isObj(s.last) ? s.last : {};
   const seen = new Set();

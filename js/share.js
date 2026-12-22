@@ -106,7 +106,7 @@ export async function gamePicture(session, game, { gameNo = 1, summary = '', han
   ctx.fillStyle = C.accent;
   ctx.fillRect(0, 0, W, 8);
 
-  text(ctx, 'BOWLING TRACKER', PAD, 72, { size: 22, weight: 700, color: C.accent, spacing: 3, maxWidth: 420 });
+  text(ctx, 'TENPIN NOTEBOOK', PAD, 72, { size: 22, weight: 700, color: C.accent, spacing: 3, maxWidth: 420 });
   text(ctx, fmtDate(session.date), W - PAD, 72, { size: 26, color: C.ink2, align: 'right', maxWidth: 520 });
   text(ctx, [session.center, `Game ${gameNo}`].filter(Boolean).join(' · '), PAD, 124, { size: 34, weight: 650 });
   text(ctx, String(game.score), PAD - 6, 318, { size: 168, weight: 800, color: C.accent, maxWidth: 380 });
