@@ -4,7 +4,7 @@
 
 import { db, save } from '../storage.js';
 import {
-  COVERS, ROLES, MAX_BALLS, activeBalls, ballDetails, gamesWith, careStatus, renameInSessions, ballUsed, ballByName,
+  COVERS, ROLES, MAX_BALLS, activeBalls, ballDetails, gamesWith, careStatus, ballUsed, twinProblem, labelsOf, relabelSessions, ballLabel,
 } from '../balls.js';
 import { infoButton } from '../terms.js';
 import { topbar, icon } from '../ui.js';
@@ -39,7 +39,7 @@ function listCard() {
     <section class="card" id="ballList">
       <div class="card-h"><h3>Your balls</h3><small>${plural(activeBalls(db.balls).length, 'in use', 'in use')}</small></div>
       <ul class="ball-list">${list.map((b) => {
-        const games = gamesWith(db.sessions, b);
+        const games = gamesWith(db.sessions, b, db.balls);
         const due = b.retired ? '' : dueText(b, games);
         return `
         <li>
@@ -48,36 +48,52 @@ function listCard() {
             <span class="sub">${[ROLES.find((r) => r.key === b.role).label, esc(ballDetails(b)), plural(games, 'game'), b.retired && 'retired'].filter(Boolean).join(' · ')}</span>
             ${due ? `<span class="sub ball-due">${due}</span>` : ''}
           </span>
-          <button type="button" class="link" data-edit="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button>
+          <button type="button" class="link" data-edit="${b.id}" aria-label="Edit ${esc(ballLabel(b, db.balls))}">Edit</button>
         </li>`;
       }).join('')}</ul>
     </section>`;
 }
 
-// For a ball you're editing: how many games since each kind of care, and a button for when
-// it's done.
+// For a ball you're editing: how many games since each kind of care, a button for when it's
+// done, and (folded away) boxes to set the counts by hand, e.g. after tapping done by mistake.
 function careHTML(ball) {
-  const games = gamesWith(db.sessions, ball);
+  const games = gamesWith(db.sessions, ball, db.balls);
   const list = careStatus(ball, games);
   if (!list.length) return `<p class="hint">${ball.cover === 'plastic' ? 'A plastic ball needs no more than a wipe after each session.' : ''}</p>`;
   return `
     <div class="field" id="ballCare">
       <label>Ball care ${infoButton('ballCare')}</label>
       <ul class="kv side">${list.map((c) => `
-        <li class="kv-row">
+        <li class="kv-row" data-care-row="${c.key}">
           <span class="kv-label">${c.label}<small class="kv-sub">about every ${c.every} games</small></span>
           <span class="kv-val${c.due ? ' care-due' : ''}">${c.since}</span>
           <span class="kv-side">games since</span>
         </li>`).join('')}</ul>
       <div class="care-btns">${list.map((c) => `<button type="button" class="btn" data-care="${c.key}">${icon('check', 18)} ${c.done}</button>`).join('')}</div>
+      <details class="table-view" id="careCounts">
+        <summary>Change the counts</summary>
+        ${list.map((c) => `
+        <div class="field">
+          <label for="careCount-${c.key}">Games since the last ${c.label.toLowerCase()}</label>
+          <input id="careCount-${c.key}" data-care-count="${c.key}" type="number" inputmode="numeric" min="0" max="${games}" value="${c.since}">
+        </div>`).join('')}
+        <p class="hint">This ball has ${plural(games, 'game')} in all: type that number if it was never done. Saved as you type.</p>
+      </details>
     </div>`;
 }
+
+// A count typed in "Change the counts": whole games from 0 to the ball's total, else null.
+const careCount = (v, games) => {
+  const n = Number(v);
+  return String(v).trim() && Number.isInteger(n) && n >= 0 && n <= games ? n : null;
+};
 
 export function render(root) {
   form ??= blank();
   const ball = form.id ? db.balls.find((b) => b.id === form.id) : null;
   if (form.id && !ball) form = blank();
-  const used = ball && ballUsed(db.sessions, ball);
+  const used = ball && ballUsed(db.sessions, ball, db.balls);
+  const label = ball ? ballLabel(ball, db.balls) : '';
 
   root.innerHTML = `
     ${topbar({ back, title: 'My balls' })}
@@ -86,7 +102,7 @@ export function render(root) {
       ${listCard()}
 
       <section class="card" id="ballForm">
-        <div class="card-h"><h3>${ball ? esc(ball.name) : 'Add a ball'}</h3></div>
+        <div class="card-h"><h3>${ball ? esc(label) : 'Add a ball'}</h3></div>
         <div class="field">
           <label for="ballName">Name</label>
           <input id="ballName" maxlength="40" placeholder="e.g. Storm Phaze II" value="${esc(form.name)}" autocomplete="off">
@@ -116,6 +132,27 @@ export function render(root) {
 
   root.querySelector('#ballName').addEventListener('input', (e) => { form.name = e.target.value; });
   root.querySelector('#ballWeight').addEventListener('input', (e) => { form.weight = e.target.value; });
+
+  // Change the counts: a valid number saves as it's typed and updates the rows above and the
+  // list; leaving the box with one that isn't puts the saved count back.
+  root.querySelectorAll('[data-care-count]').forEach((input) => {
+    const key = input.dataset.careCount;
+    const status = () => careStatus(ball, gamesWith(db.sessions, ball, db.balls));
+    input.addEventListener('input', () => {
+      const games = gamesWith(db.sessions, ball, db.balls);
+      const n = careCount(input.value, games);
+      if (n == null) return;
+      ball.care[key] = games - n;
+      save();
+      for (const c of status()) {
+        const val = root.querySelector(`[data-care-row="${c.key}"] .kv-val`);
+        val.textContent = c.since;
+        val.classList.toggle('care-due', c.due);
+      }
+      root.querySelector('#ballList').outerHTML = listCard();
+    });
+    input.addEventListener('change', () => { input.value = status().find((c) => c.key === key).since; });
+  });
 
   const pick = (sel, key) => root.querySelectorAll(sel).forEach((b) => {
     const on = b.dataset[key] === form[key];
@@ -147,11 +184,23 @@ export function render(root) {
       return;
     }
     if (el.dataset.care && ball) {
-      const c = careStatus(ball, gamesWith(db.sessions, ball)).find((x) => x.key === el.dataset.care);
-      ball.care[c.key] = gamesWith(db.sessions, ball);
+      const games = gamesWith(db.sessions, ball, db.balls);
+      const c = careStatus(ball, games).find((x) => x.key === el.dataset.care);
+      const was = ball.care[c.key];
+      ball.care[c.key] = games;
       save();
-      toast(`${c.done.replace(' today', '')}: counting games from now`);
       render(root);
+      toast(`${c.done.replace(' today', '')}: counting games from now`, {
+        action: {
+          label: 'Undo',
+          run: () => {
+            ball.care[c.key] = was;
+            save();
+            if (location.hash === '#/balls') render(root);
+            toast(`${c.label} count put back`);
+          },
+        },
+      });
       return;
     }
     switch (el.dataset.act) {
@@ -165,27 +214,28 @@ export function render(root) {
           toast('Type the ball\'s name first');
           return;
         }
-        const same = ballByName(db.balls, name);
-        if (same && same !== ball) {
-          toast(`You already have a ball called ${same.name}`);
-          return;
-        }
         const w = Number(form.weight);
         const weight = String(form.weight).trim() && Number.isInteger(w) && w >= 6 && w <= 16 ? w : null;
         if (String(form.weight).trim() && weight == null) {
           toast('Ball weights are 6 to 16 lb');
           return;
         }
-        if (ball) {
-          renameInSessions(db, ball.name, name);
-          Object.assign(ball, { name, weight, role: form.role, cover: form.cover });
-        } else {
-          if (db.balls.length >= MAX_BALLS) {
-            toast(`You can keep up to ${MAX_BALLS} balls. Delete or retire one first.`);
-            return;
-          }
-          db.balls.push({ id: uid(), name, weight, role: form.role, cover: form.cover, retired: false, care: { surface: null, oil: null } });
+        // Two balls may share a name when their weights differ.
+        const problem = twinProblem(db.balls, ball, name, weight);
+        if (problem) {
+          toast(problem);
+          return;
         }
+        if (!ball && db.balls.length >= MAX_BALLS) {
+          toast(`You can keep up to ${MAX_BALLS} balls. Delete or retire one first.`);
+          return;
+        }
+        // Sessions name a ball by its label, which can change with its name or weight, or with
+        // another ball of the same name: they follow.
+        const before = labelsOf(db.balls);
+        if (ball) Object.assign(ball, { name, weight, role: form.role, cover: form.cover });
+        else db.balls.push({ id: uid(), name, weight, role: form.role, cover: form.cover, retired: false, care: { surface: null, oil: null } });
+        relabelSessions(db, before);
         save();
         toast(ball ? `Saved ${name}` : `Added ${name}`);
         form = blank();
@@ -195,15 +245,19 @@ export function render(root) {
       case 'retire':
         ball.retired = !ball.retired;
         save();
-        toast(ball.retired ? `${ball.name} retired` : `${ball.name} is back in your bag`);
+        toast(ball.retired ? `${label} retired` : `${label} is back in your bag`);
         form = blank();
         render(root);
         break;
       case 'delete':
-        if (!confirm(`Delete ${ball.name}?`)) return;
-        db.balls.splice(db.balls.indexOf(ball), 1);
+        if (!confirm(`Delete ${label}?`)) return;
+        {
+          const before = labelsOf(db.balls);
+          db.balls.splice(db.balls.indexOf(ball), 1);
+          relabelSessions(db, before);
+        }
         save();
-        toast(`Deleted ${ball.name}`);
+        toast(`Deleted ${label}`);
         form = blank();
         render(root);
         break;

@@ -14,7 +14,7 @@
 import { db, save, findSession, findGame, refreshScore, stampReachedGoals, unstampGoals } from '../storage.js';
 import { nextShot, pinsBefore, isFreshRack, scoreGame, frameDone, repairFrame, countShot, leaveUnknown, withSeen } from '../scoring.js';
 import { strikeLineFor, spareAimFor, laneOfFrame } from '../stats.js';
-import { activeBalls, ballById, ballByName } from '../balls.js';
+import { activeBalls, ballById, ballByName, ballLabel } from '../balls.js';
 import { laneLabel, pairLanes } from '../lanenotes.js';
 import { mountLane } from '../lane.js';
 import { mountPins } from '../pins.js';
@@ -220,7 +220,7 @@ const ballChoices = (d) => {
 // with this ball, so it's said there rather than saved unseen.
 const moreSub = (d) => {
   const ball = ballById(db.balls, d.ball);
-  if (ball) return `optional · ${esc(ball.name)}`;
+  if (ball) return `optional · ${esc(ballLabel(ball, db.balls))}`;
   return d.spareBall == null ? 'optional' : `optional · ${d.spareBall ? 'spare ball' : 'strike ball'}`;
 };
 
@@ -244,7 +244,7 @@ function moreHTML(d, fresh) {
       <label>Which ball ${infoButton('whichBall')}</label>
       ${ballChoices(d).length ? `
       <div class="seg wrap ball-picks" role="group" aria-label="Which ball">
-        ${ballChoices(d).map((b) => `<button type="button" class="chip${d.ball === b.id ? ' on' : ''}" data-ball-id="${b.id}" aria-pressed="${d.ball === b.id}">${esc(b.name)}</button>`).join('')}
+        ${ballChoices(d).map((b) => `<button type="button" class="chip${d.ball === b.id ? ' on' : ''}" data-ball-id="${b.id}" aria-pressed="${d.ball === b.id}">${esc(ballLabel(b, db.balls))}</button>`).join('')}
       </div>` : `
       <div class="seg" role="group" aria-label="Which ball">
         ${BALLS.map(([spare, label]) => `<button type="button" class="chip${d.spareBall === spare ? ' on' : ''}" data-ball="${spare ? 'spare' : 'strike'}" aria-pressed="${d.spareBall === spare}">${label}</button>`).join('')}

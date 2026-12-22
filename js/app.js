@@ -6,6 +6,7 @@ import { GLOSSARY } from './terms.js';
 import { go, toast, dismissToast, holdToast, esc } from './util.js';
 import { icon } from './ui.js';
 import { keepAwake } from './device.js';
+import { maybeAutoBackup } from './autobackup.js';
 import * as home from './views/home.js';
 import * as session from './views/session.js';
 import * as game from './views/game.js';
@@ -115,6 +116,13 @@ route();
 if (loadProblem) {
   alert(`Your saved data could not be read (${loadProblem.message}). A copy was kept on this phone. You can restore a backup from Settings.`);
 }
+
+// Today's automatic backup, when the app opens and when it comes back into view (a phone can
+// keep the app open for days). It's taken before anything is changed, at most once a day.
+maybeAutoBackup();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') maybeAutoBackup();
+});
 
 // Messages hide by themselves (util.js toast), except while touched or focused; × hides them now.
 const toastEl = document.getElementById('toast');

@@ -10,8 +10,8 @@ export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-export function todayISO() {
-  const d = new Date();
+// 'YYYY-MM-DD' for today (or for `d`), in the phone's own time zone.
+export function todayISO(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -109,7 +109,9 @@ export function tapGuard(ms = 350) {
 // Shows a message at the bottom of the screen. It hides by itself after long enough to read it
 // (about 4 seconds for a few words, up to 9 for a long one), but not while a finger is on it or
 // it has the keyboard focus. `sticky` messages (a new version of the app) stay until they're
-// dismissed with the × button. A newer message replaces the one showing.
+// dismissed with the × button. A newer message replaces the one showing. `action` ({ label, run })
+// adds a button such as Undo: tapping it closes the message and runs it. A message with one stays
+// at least 6 seconds, to leave time to tap it.
 let toastTimer = 0;
 let toastLeft = 0;  // ms still to show, kept while the timer is paused
 let toastHeld = false;
@@ -121,11 +123,17 @@ function startToastTimer() {
   if (toastLeft > 0 && !toastHeld) toastTimer = setTimeout(dismissToast, toastLeft);
 }
 
-export function toast(message, { sticky = false } = {}) {
+export function toast(message, { sticky = false, action = null } = {}) {
   const el = document.getElementById('toast');
   el.querySelector('.toast-msg').textContent = message;
+  const act = el.querySelector('.toast-act');
+  if (act) {
+    act.hidden = !action;
+    act.textContent = action?.label ?? '';
+    act.onclick = action ? () => { dismissToast(); action.run(); } : null;
+  }
   el.classList.add('show');
-  toastLeft = sticky ? 0 : readTime(message);
+  toastLeft = sticky ? 0 : Math.max(readTime(message), action ? 6000 : 0);
   startToastTimer();
 }
 

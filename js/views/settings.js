@@ -9,7 +9,8 @@ import { topbar, icon, logChips } from '../ui.js';
 import { APP_VERSION, versionDate } from '../version.js';
 import { fmtDate, toast, go, plural, SPEED_UNITS, esc } from '../util.js';
 import { leagueStanding, LEAGUE_MIN_GAMES, LEAGUE_ESTABLISH } from '../league.js';
-import { activeBalls, careReminders } from '../balls.js';
+import { activeBalls, careReminders, ballLabel } from '../balls.js';
+import { AUTO_KEEP, maybeAutoBackup, listAutoBackups, restoreAutoBackup } from '../autobackup.js';
 
 const LEAGUE_PCTS = [80, 90, 100];
 
@@ -65,9 +66,9 @@ function ballsCard() {
       <section class="card" id="ballsCard">
         <h3>My balls</h3>
         <p class="hint">${mine.length
-          ? esc(mine.map((b) => b.name).join(', '))
+          ? esc(mine.map((b) => ballLabel(b, db.balls)).join(', '))
           : 'Save the balls you own: pick one with a tap when you bowl, compare them in Stats, and get a reminder when one needs care.'}</p>
-        ${due.length ? `<p class="hint ball-due" id="ballsDue">${due.map((x) => `${esc(x.ball.name)}: ${x.care.map((c) => c.label.toLowerCase()).join(' and ')} due`).join('<br>')}</p>` : ''}
+        ${due.length ? `<p class="hint ball-due" id="ballsDue">${due.map((x) => `${esc(ballLabel(x.ball, db.balls))}: ${x.care.map((c) => c.label.toLowerCase()).join(' and ')} due`).join('<br>')}</p>` : ''}
         <a class="btn block" href="#/balls">${icon('ball', 20)} ${db.balls.length ? 'Manage my balls' : 'Add your balls'}</a>
       </section>`;
 }
@@ -177,6 +178,12 @@ export function render(root) {
         ${canUndoRestore() ? `<button class="btn block" data-act="undoRestore">${icon('undo', 20)} Undo last restore</button>` : ''}
       </section>
 
+      <section class="card" id="autoCard">
+        <h3>Automatic backups</h3>
+        ${toggle('autoBackup', 'Keep a copy each day', `Each day you open the app, a copy of your data is kept on this phone: the last ${AUTO_KEEP}. It undoes a mistake, but it's lost with the browser's data, so still save a backup to Drive.`)}
+        <div id="autoList"></div>
+      </section>
+
       <section class="card">
         <h3>Export</h3>
         <p class="hint">A spreadsheet (CSV) with one row per ball, plus your spare practice tries. A game added as a score only gets one row. Opens in Excel or Google Sheets.</p>
@@ -191,6 +198,25 @@ export function render(root) {
 
       <p class="meta center">Tenpin Notebook · works offline · <a href="#/help">Help</a><br>© 2026 roosclues</p>
     </div>`;
+
+  // The automatic copies, folded away, once they've been read.
+  let autoCount = 0;
+  const fillAutoList = async () => {
+    const list = await listAutoBackups();
+    const box = root.querySelector('#autoList');
+    autoCount = list.length;
+    if (!box) return;
+    box.innerHTML = list.length ? `
+      <details class="table-view" id="autoCopies">
+        <summary>Show ${list.length === 1 ? 'the copy' : `the ${list.length} copies`}</summary>
+        ${list.map((c) => `
+        <div class="about-row">
+          <span>${fmtDate(c.day)} <small class="meta">· ${plural(c.sessions, 'session')}</small></span>
+          <button type="button" class="chip" data-auto="${esc(c.id)}" data-auto-day="${esc(c.day)}">Restore</button>
+        </div>`).join('')}
+      </details>` : '';
+  };
+  fillAutoList();
 
   (async () => {
     const info = root.querySelector('#storageInfo');
@@ -230,6 +256,19 @@ export function render(root) {
       toast(`What to log: ${logLabel(btn.dataset.log)}`);
       return;
     }
+    if (btn.dataset.auto) {
+      const day = fmtDate(btn.dataset.autoDay);
+      if (!confirm(`Replace everything on this phone with the copy from ${day}? (You can undo this afterwards.)`)) return;
+      const n = await restoreAutoBackup(btn.dataset.auto);
+      if (n == null) {
+        toast('That copy is no longer there');
+        fillAutoList();
+        return;
+      }
+      toast(`Restored the copy from ${day}`);
+      go('#/');
+      return;
+    }
     switch (btn.dataset.act) {
       case 'shareBackup':
         if (await downloadBackup({ share: true })) {
@@ -260,7 +299,9 @@ export function render(root) {
         break;
       case 'wipe':
         if (!confirm('Delete ALL sessions, games, spare practice and goals from this phone? Make a backup first if you might want them back.')) return;
-        if (!confirm('Are you sure? This cannot be undone.')) return;
+        if (!confirm(autoCount
+          ? 'Are you sure? You can bring it back from Automatic backups in Settings.'
+          : 'Are you sure? This cannot be undone.')) return;
         wipeAll();
         toast('All data deleted');
         go('#/');
@@ -311,9 +352,11 @@ export function render(root) {
   snapBack('#leagueAvg', () => L.average);
 
   root.querySelectorAll('[data-setting]').forEach((input) => {
-    input.addEventListener('change', () => {
+    input.addEventListener('change', async () => {
       db.settings[input.dataset.setting] = input.checked;
       save();
+      // Turning automatic backups on takes today's copy now.
+      if (input.dataset.setting === 'autoBackup' && input.checked && await maybeAutoBackup()) fillAutoList();
     });
   });
 }

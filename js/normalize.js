@@ -240,6 +240,7 @@ export function normalizeDB(data) {
       },
       sessionsSinceBackup: int(s.sessionsSinceBackup, 0, 1e6) ?? 0,
       lastBackup: date(s.lastBackup),
+      autoBackup: s.autoBackup !== false,
       keepAwake: s.keepAwake !== false,
       haptics: s.haptics !== false,
       skin: SKINS.includes(s.skin) ? s.skin : SKINS[0],

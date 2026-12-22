@@ -25,7 +25,7 @@ import { normalizeDB, compactJSON } from './normalize.js';
 import { dataChanged, laneOfFrame } from './stats.js';
 import { goalsCrossed } from './goals.js';
 import { startLaneAfter } from './lanenotes.js';
-import { ballById } from './balls.js';
+import { ballById, ballLabel } from './balls.js';
 import { todayISO, uid } from './util.js';
 
 const KEY = 'bowltrack.v1';
@@ -290,7 +290,9 @@ export async function downloadBackup({ share = false } = {}) {
 }
 
 // Replaces all data with the backup. The data it replaces is kept so the restore can be undone.
-export function restoreBackup(text) {
+// `keep`: settings that stay as they are now instead of coming from the backup (an automatic
+// backup keeps the backup reminder and its own switch).
+export function restoreBackup(text, { keep = [] } = {}) {
   let data;
   try {
     data = JSON.parse(text);
@@ -298,6 +300,7 @@ export function restoreBackup(text) {
     throw new Error('This file is not a Tenpin Notebook backup.');
   }
   const clean = normalizeDB(data);
+  for (const k of keep) clean.settings[k] = db.settings[k];
   try { localStorage.setItem(PREV_KEY, compactJSON(db)); } catch { /* storage full */ }
   Object.assign(db, clean);
   save();
@@ -337,7 +340,10 @@ export async function exportCSV({ share = false } = {}) {
     'pins_down', 'pins_left', 'feet_board', 'arrow_board', 'breakpoint_board', 'pin_hit', 'speed_mph', 'ball_used', 'tags', 'note', 'session_notes', 'league',
     'oil_length_ft', 'frame_lane'];
   // Your ball's name when it was logged, else whether it was the spare ball or the strike ball.
-  const ballUsed = (shot) => ballById(db.balls, shot.ball)?.name ?? (shot.spareBall == null ? '' : shot.spareBall ? 'spare' : 'strike');
+  const ballUsed = (shot) => {
+    const ball = ballById(db.balls, shot.ball);
+    return ball ? ballLabel(ball, db.balls) : shot.spareBall == null ? '' : shot.spareBall ? 'spare' : 'strike';
+  };
   const rows = [header];
   for (const s of db.sessions) {
     s.games.forEach((g, gi) => {

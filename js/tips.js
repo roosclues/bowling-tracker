@@ -10,6 +10,27 @@ export function bestCombo(stats, min) {
   return stats.combos.find((c) => c.n >= min) ?? null;
 }
 
+// The leave to work on: the one you pick up least (tried 4 times or more, made under half the
+// time). Not splits: those are hard for everyone. The tips and the coach's spares answer both
+// use it, so they name the same leave.
+export function spareToWorkOn(stats) {
+  return stats.leaves.filter((l) => !l.split && l.chances >= 4 && l.made / l.chances < 0.5)
+    .sort((a, b) => a.made / a.chances - b.made / b.chances || b.chances - a.chances)[0] ?? null;
+}
+
+// First balls that knocked down no pins, often enough to work on: { title, text, basis } or null.
+export function noPinsTip(stats) {
+  const n = stats.noPins ?? 0;
+  if (n < 3 || n / stats.firstBalls < 0.05) return null;
+  const gutters = stats.gutters ? ` (${stats.gutters} in the gutter)` : '';
+  return {
+    topic: 'line',
+    title: 'Balls that miss all the pins',
+    text: `${n} of your ${stats.firstBalls} first balls knocked down no pins${gutters}. That almost always happens at the release: the ball drops early or gets pulled. Slow your swing down, let the ball swing like a pendulum, and keep your eyes on your arrow until the ball rolls over it. Each one costs you up to 10 pins.`,
+    basis: `From ${plural(stats.firstBalls, 'first ball')}.`,
+  };
+}
+
 // Coaching hints from the data. Returns a list of { title, text, basis, topic, link? }:
 // basis says how much data the hint stands on, topic is 'spares' or 'line' (which Stats tab
 // it belongs on), and link is an optional screen to act on it. Pass `sessions` to also
@@ -28,6 +49,10 @@ export function tips(stats, hand, sessions = null, speedUnit = 'kph', aimOf = nu
   const feet = line?.feet ?? 20;
   const move = (d) => `board ${feet} → ${Math.min(39, Math.max(1, feet + d))}`;
   const hitBasis = `From ${plural(n, 'first ball')} with a pin hit recorded.`;
+
+  // First, because nothing costs more pins than a ball that misses them all.
+  const noPins = noPinsTip(stats);
+  if (noPins) out.push(noPins);
 
   if (n >= 3) {
     if (light / n >= 0.5) {
@@ -53,9 +78,8 @@ export function tips(stats, hand, sessions = null, speedUnit = 'kph', aimOf = nu
     });
   }
 
-  // The leave you miss most (not splits: those are hard for everyone).
-  const missed = stats.leaves.filter((l) => !l.split && l.chances >= 4 && l.made / l.chances < 0.5)
-    .sort((a, b) => a.made / a.chances - b.made / b.chances || b.chances - a.chances)[0];
+  // The leave you miss most.
+  const missed = spareToWorkOn(stats);
   if (missed) {
     const name = missed.standing.join('-');
     const aim = aimOf?.(missed.standing) ?? spareAim(missed.standing, line, hand);

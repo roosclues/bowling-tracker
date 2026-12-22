@@ -6,7 +6,8 @@
 //   care holds how many games the ball had when its surface was last refreshed / its oil taken
 //   out (null: never, so every game counts).
 // A session names its balls (session.ball, session.spareBallName) so the Stats filters keep
-// working; a ball logged on its own throw saves the ball's id (shot.ball).
+// working; a ball logged on its own throw saves the ball's id (shot.ball). The name a session
+// keeps is the ball's label (ballLabel): its name, plus its weight when two balls share a name.
 
 import { plural } from './util.js';
 
@@ -41,8 +42,35 @@ export function ballById(balls, id) {
   return id ? balls.find((b) => b.id === id) ?? null : null;
 }
 
+// "Phaze II (15 lb)": the name with the weight, for two balls of the same name.
+const withWeight = (ball) => (ball.weight ? `${ball.name} (${ball.weight} lb)` : ball.name);
+const hasTwin = (ball, balls) => balls.some((b) => b !== ball && sameName(b.name, ball.name));
+
+// How a ball is named in sessions and wherever one is picked: its name, or "Phaze II (15 lb)"
+// when another of your balls has the same name. Pass all your balls (db.balls), not a part of
+// them, so a ball has the same label everywhere.
+export function ballLabel(ball, balls) {
+  return hasTwin(ball, balls) ? withWeight(ball) : ball.name;
+}
+
+// The ball a session names: by its name with the weight, or by its name alone when no other
+// ball in `balls` has it.
 export function ballByName(balls, name) {
-  return balls.find((b) => sameName(b.name, name)) ?? null;
+  return balls.find((b) => sameName(withWeight(b), name))
+    ?? balls.find((b) => sameName(b.name, name) && !hasTwin(b, balls)) ?? null;
+}
+
+// Why a ball can't be saved under `name` and `weight`, or null when it can. Two balls may share a
+// name when both have a weight and the weights differ. `self` is the ball being edited (or null).
+export function twinProblem(balls, self, name, weight) {
+  const same = balls.filter((b) => b !== self && sameName(b.name, name));
+  if (!same.length) return null;
+  if (!weight) return `You already have a ball called ${same[0].name}. If this one weighs differently, type its weight.`;
+  const noWeight = same.find((b) => !b.weight);
+  if (noWeight) return `You already have a ${noWeight.name} with no weight. Give it its weight first (tap Edit), then save this one.`;
+  const sameWeight = same.find((b) => b.weight === weight);
+  if (sameWeight) return `You already have a ${sameWeight.name} at ${weight} lb.`;
+  return null;
 }
 
 // "Storm Phaze II · 15 lb · Reactive", escaped by the caller.
@@ -51,10 +79,12 @@ export function ballDetails(ball) {
 }
 
 // Finished games bowled with `ball`: in a session that names it, or with a throw logged with it.
-export function gamesWith(sessions, ball) {
+// `balls`: all your balls, to know the ball's label.
+export function gamesWith(sessions, ball, balls = [ball]) {
+  const label = ballLabel(ball, balls);
   let n = 0;
   for (const s of sessions) {
-    const named = sameName(s.ball, ball.name) || sameName(s.spareBallName, ball.name);
+    const named = sameName(s.ball, label) || sameName(s.spareBallName, label);
     for (const g of s.games) {
       if (g.done && (named || g.frames.some((shots) => shots.some((x) => x.ball === ball.id)))) n++;
     }
@@ -76,7 +106,7 @@ export function careStatus(ball, games) {
 export function careReminders(balls, sessions) {
   return activeBalls(balls)
     .map((ball) => {
-      const games = gamesWith(sessions, ball);
+      const games = gamesWith(sessions, ball, balls);
       return { ball, games, care: careStatus(ball, games).filter((c) => c.due) };
     })
     .filter((x) => x.care.length);
@@ -96,9 +126,20 @@ export function renameInSessions(db, from, to) {
   if (sameName(db.settings.last?.spareBallName, from)) db.settings.last.spareBallName = to;
 }
 
+// After balls were added, renamed, reweighed or deleted: sessions follow each ball whose label
+// changed. `before` maps ball id → its label before the change.
+export function relabelSessions(db, before) {
+  for (const b of db.balls) {
+    const was = before.get(b.id);
+    if (was) renameInSessions(db, was, ballLabel(b, db.balls));
+  }
+}
+export const labelsOf = (balls) => new Map(balls.map((b) => [b.id, ballLabel(b, balls)]));
+
 // Whether `ball` was ever used: named by a session or logged on a throw. Used balls are retired
 // rather than deleted, so their games keep their ball.
-export function ballUsed(sessions, ball) {
-  return sessions.some((s) => sameName(s.ball, ball.name) || sameName(s.spareBallName, ball.name)
+export function ballUsed(sessions, ball, balls = [ball]) {
+  const label = ballLabel(ball, balls);
+  return sessions.some((s) => sameName(s.ball, label) || sameName(s.spareBallName, label)
     || s.games.some((g) => g.frames.some((shots) => shots.some((x) => x.ball === ball.id))));
 }

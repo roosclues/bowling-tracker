@@ -12,7 +12,7 @@ import { esc, todayISO, fmtDate, go, toast, avg, fmtPct, plural, pct } from '../
 import { showStatsFor } from './stats.js';
 import { showLanes, laneNoteRow, laneBoxHTML, mountLanePair } from './lanes.js';
 import { notesFor, alleyNote, noteSummary, laneWarning, hasAvoid, fmtLanes, laneLabel, pairLanes } from '../lanenotes.js';
-import { activeBalls, ballByName } from '../balls.js';
+import { activeBalls, ballByName, ballLabel } from '../balls.js';
 import { OIL_MIN, OIL_MAX } from '../normalize.js';
 
 const OILS = ['Unknown', 'House shot', 'Sport / league pattern', 'Dry lanes', 'Oily lanes'];
@@ -31,8 +31,8 @@ const oilHintText = (v) => {
 // Which of your balls a new session starts with: last time's, if it's still one of yours, else
 // your only ball of that kind. '' when that isn't clear.
 function startBall(name, list) {
-  const known = name && list.find((b) => b.name.trim().toLowerCase() === name.trim().toLowerCase());
-  return known ? known.name : list.length === 1 ? list[0].name : '';
+  const known = name && ballByName(list, name);
+  return known ? ballLabel(known, db.balls) : list.length === 1 ? ballLabel(list[0], db.balls) : '';
 }
 
 // One chip per ball name; the picked one is on. Tap it again to pick none.
@@ -85,7 +85,8 @@ export function renderForm(root, sid) {
   const leagueOn = db.settings.league.on;
   // With your balls saved, the ball is picked from chips. A session that names a ball that isn't
   // one of them (typed before, or retired since) keeps it as a chip of its own.
-  const withName = (list, name) => (list.length ? [...list.map((b) => b.name), ...(name && !ballByName(list, name) ? [name] : [])] : []);
+  // Two balls of the same name show their weights: "Phaze II (15 lb)".
+  const withName = (list, name) => (list.length ? [...list.map((b) => ballLabel(b, db.balls)), ...(name && !ballByName(list, name) ? [name] : [])] : []);
   const strikeNames = withName(strikeBalls, s.ball);
   const spareNames = withName(spareBalls, s.spareBallName);
   let ballPick = s.ball;

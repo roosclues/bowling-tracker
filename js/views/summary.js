@@ -17,7 +17,7 @@ import { esc, fmtPct, go, avg, plural, fmtSpeed, toast, tapGuard } from '../util
 import { topbar, icon, tipsHTML } from '../ui.js';
 import { reopenLastBall, ballsWithoutLine, resetEntry } from './game.js';
 import { showLanes, laneNoteRow } from './lanes.js';
-import { ballById } from '../balls.js';
+import { ballById, ballLabel } from '../balls.js';
 import { showStatsTab } from './stats.js';
 import { milestones, milestonesForGame } from '../milestones.js';
 import { shareGame, gameSummaryLine } from '../share.js';
@@ -47,7 +47,7 @@ function shotRow(shots, i, m, f) {
   if (s.breakpoint != null) parts.push(`Breakpoint ${s.breakpoint}`);
   if (s.hit) parts.push(hitLabel(s.hit));
   const ball = ballById(db.balls, s.ball);
-  if (ball) parts.push(esc(ball.name));
+  if (ball) parts.push(esc(ballLabel(ball, db.balls)));
   else if (s.spareBall) parts.push('Spare ball');
   if (s.speed != null) parts.push(fmtSpeed(s.speed, db.settings.speedUnit));
   const split = fresh && seen && isSplit(s.standing);

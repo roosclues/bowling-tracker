@@ -52,8 +52,8 @@ function draw(root) {
   const history = [...byLeave.values()].sort((a, b) => b.n - a.n);
 
   const choices = [];
-  // Your own leaves first (not a full rack: that's a missed ball, not a spare to practise).
-  const own = st.leaves.filter((x) => x.standing.length < ALL_PINS.length).slice(0, 5).map((x) => x.standing);
+  // Your own leaves first (stats never count a full rack as a leave).
+  const own = st.leaves.slice(0, 5).map((x) => x.standing);
   for (const l of [...own, ...COMMON]) {
     if (choices.length < MAX_CHOICES && !choices.some((c) => keyOf(c) === keyOf(l))) choices.push(l);
   }

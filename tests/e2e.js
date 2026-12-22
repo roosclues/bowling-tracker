@@ -4,7 +4,8 @@
 // lanetop, lanebottom, changelog, settings, about, lefty, feetarrow, adddetails, review, progress, monthly, lifetime, practice, goals, goalreached, minsettings, minhome,
 // minstats, mingame, minhelp, calendar, carry, moves, coach, coachgame, sparescost, rolling, chains, framemap, leaguesettings, leaguesummary, share, fixpins,
 // quickscore, quicksummary, quicksession, quickhomebtn, quickhome, typedhome, typedstats, typedlifetime, typedfirst, typedsummary,
-// logchips, reviewfix, logsettings, logform, scoreonly, balls, oillength, lanepair, lanehome, alleys, byball.
+// logchips, reviewfix, logsettings, logform, scoreonly, balls, oillength, lanepair, lanehome, alleys, ballcare, byball, twinballs.
+// Also autobackup (after the backup round trip, before progress).
 // Add &scroll=<selector> to scroll a card into view there, and &skin=minimal to look at the Minimal theme up to the "lifetime" step (a later restore resets it)
 // and again from "quickscore" on.
 // Add &size=360x780 for a smaller phone (the default is 412x915), and &debug=overflow to list what makes the
@@ -972,6 +973,55 @@ async function run() {
   storage.undoRestore();
   await sleep(150);
   check('undo restore brings the games back', text('.li-scores').includes('300'), text('.li-scores'));
+
+  // ---- Automatic backups: one a day when the app opens, the last 3 ----
+  {
+    const auto = await import('../js/autobackup.js');
+    await auto.clearAutoBackups(); // copies from an earlier run in this browser
+    const day = (d) => new Date(`2026-12-0${d}T09:00:00`);
+    const hand = (h) => {
+      storage.db.settings.hand = h;
+      storage.save();
+    };
+    const sessionsNow = db().sessions.length;
+    hand('R'); // each day's change below flips the hand
+    check('a copy is taken on the first day', await auto.maybeAutoBackup(day(1)));
+    check('...and only one a day', !(await auto.maybeAutoBackup(new Date('2026-12-01T20:00:00'))));
+    check('nothing changed: no copy the next day', !(await auto.maybeAutoBackup(day(2))));
+    hand('L');
+    check('a change: a copy the next day', await auto.maybeAutoBackup(day(2)));
+    hand('R');
+    await auto.maybeAutoBackup(day(3));
+    hand('L');
+    await auto.maybeAutoBackup(day(4));
+    const copies = await auto.listAutoBackups();
+    check('only the last 3 are kept, newest first', copies.map((c) => `${c.day}/${c.sessions}`).join() === `2026-12-04/${sessionsNow},2026-12-03/${sessionsNow},2026-12-02/${sessionsNow}`,
+      JSON.stringify(copies));
+    hand('R');
+    storage.db.settings.autoBackup = false;
+    storage.save();
+    check('with the switch off, no copy', !(await auto.maybeAutoBackup(day(5))));
+    storage.db.settings.autoBackup = true;
+    Object.assign(storage.db.settings, { lastBackup: '2026-11-30', sessionsSinceBackup: 4 });
+    storage.save();
+    const n = await auto.restoreAutoBackup(copies[2].id);
+    await sleep(150);
+    check('restoring a copy brings its data back, keeps the backup reminder, and can be undone', n === sessionsNow && db().settings.hand === 'L'
+      && db().settings.lastBackup === '2026-11-30' && db().settings.sessionsSinceBackup === 4 && db().settings.autoBackup && storage.canUndoRestore(), JSON.stringify(db().settings));
+    hand('R');
+    await sleep(150);
+    await nav('#/settings');
+    await sleep(150); // the copies are read after the screen shows
+    check('Settings lists the copies under the switch', $('#autoCard [data-setting="autoBackup"]').checked && text('#autoCopies summary') === 'Show the 3 copies'
+      && D.querySelectorAll('#autoCopies .about-row').length === 3 && text('#autoCopies .about-row').startsWith('Fri, Dec 4, 2026'), text('#autoCard'));
+    $('#autoCopies').open = true;
+    stopAt('autobackup');
+    await click('#autoCopies [data-auto]');
+    await sleep(150);
+    check('Restore puts that copy back', W.location.hash === '#/' && db().settings.hand === 'L' && text('#toast .toast-msg') === 'Restored the copy from Fri, Dec 4, 2026', text('#toast'));
+    hand('R');
+    await sleep(150);
+  }
 
   // ---- Progress over many sessions (made-up games that slowly get better) ----
   storage.restoreBackup(JSON.stringify({ settings: { seenVersion: SW_VERSION, ...(SKIN ? { skin: SKIN } : {}) }, sessions: fakeSessions() }));
@@ -1979,8 +2029,8 @@ async function run() {
     await click('[data-act="save"]');
     await setField('#ballName', 'phaze ii');
     await click('[data-act="save"]');
-    check('two balls saved, and a name can\'t be used twice', db().balls.map((b) => [b.name, b.weight, b.role, b.cover].join('/')).join() === 'Phaze II/15/strike/reactive,Pearl spare//spare/plastic'
-      && text('#toast .toast-msg') === 'You already have a ball called Phaze II', `${JSON.stringify(db().balls)} ${text('#toast .toast-msg')}`);
+    check('two balls saved, and a name can\'t be used twice without another weight', db().balls.map((b) => [b.name, b.weight, b.role, b.cover].join('/')).join() === 'Phaze II/15/strike/reactive,Pearl spare//spare/plastic'
+      && text('#toast .toast-msg') === 'You already have a ball called Phaze II. If this one weighs differently, type its weight.', `${JSON.stringify(db().balls)} ${text('#toast .toast-msg')}`);
     check('the list shows them', D.querySelectorAll('#ballList li').length === 2 && text('#ballList li').startsWith('Phaze II') && text('#ballList li').includes('Strike ball · 15 lb · Reactive · 0 games'), text('#ballList'));
     stopAt('balls');
 
@@ -2086,12 +2136,42 @@ async function run() {
     check('editing the ball shows its care', text('#ballCare').includes('Surface refresh') && !!$('[data-care="surface"]'), text('#ballCare'));
     await click('[data-care="surface"]');
     check('marking it done starts the count again', db().balls[0].care.surface >= 60 && !$('#ballList li .ball-due'), JSON.stringify(db().balls[0].care));
+    // Tapped by mistake: Undo in the message, or set the count by hand.
+    check('the message offers Undo', !$('#toast .toast-act').hidden && text('#toast .toast-act') === 'Undo', text('#toast'));
+    await click('#toast .toast-act');
+    check('Undo puts the count back', db().balls[0].care.surface == null && text('#ballList li .ball-due') === 'Surface refresh due'
+      && text('#toast .toast-msg') === 'Surface refresh count put back' && $('#toast .toast-act').hidden, `${JSON.stringify(db().balls[0].care)} ${text('#toast')}`);
+    await click('[data-care="surface"]');
+    $('#careCounts').open = true;
+    const allGames = Number(text('#careCounts .hint').match(/has (\d+) games/)?.[1]);
+    await setField('#careCount-surface', String(allGames));
+    check('Change the counts sets the games since by hand', allGames >= 60 && db().balls[0].care.surface === 0 && text('[data-care-row="surface"] .kv-val') === String(allGames)
+      && text('#ballList li .ball-due') === 'Surface refresh due', `${allGames} ${JSON.stringify(db().balls[0].care)} ${text('#ballCare')}`);
+    stopAt('ballcare');
+    await setField('#careCount-surface', '999');
+    $('#careCount-surface').dispatchEvent(new W.Event('change', { bubbles: true }));
+    check('a count past the games in all snaps back', $('#careCount-surface').value === String(allGames) && db().balls[0].care.surface === 0, $('#careCount-surface').value);
+    await setField('#careCount-surface', '0');
     await nav('#/stats');
     await click('[data-subtab="first"]');
     check('First ball compares balls and lanes', !broke() && clean() && D.querySelectorAll('#byBall tbody tr').length === 2 && text('#byBall').includes('Phaze II')
       && D.querySelectorAll('#byLane tbody tr').length === 2, `${text('#byBall').slice(0, 80)} | ${text('#byLane').slice(0, 80)}`);
     stopAt('byball');
     await click('[data-subtab="overview"]');
+
+    // Two balls of the same name: fine at different weights, told apart by the weight.
+    await nav('#/balls');
+    if ($('[data-act="new"]')) await click('[data-act="new"]');
+    await setField('#ballName', 'Phaze II');
+    await setField('#ballWeight', '14');
+    await click('[data-act="save"]');
+    const many = () => db().sessions.find((s) => s.id === 'many');
+    check('a second Phaze II at 14 lb is added, and the first one\'s games follow it', db().balls.filter((b) => b.name === 'Phaze II').length === 2
+      && many().ball === 'Phaze II (15 lb)' && D.querySelectorAll('#ballList li').length === 3, `${JSON.stringify(db().balls.map((b) => [b.name, b.weight]))} ${many().ball}`);
+    stopAt('twinballs');
+    await nav('#/new');
+    check('the session form tells them apart', !!$('#ballPick [data-ball-pick="Phaze II (15 lb)"]') && !!$('#ballPick [data-ball-pick="Phaze II (14 lb)"]'), text('#ballPick'));
+    await nav('#/');
   }
 }
 

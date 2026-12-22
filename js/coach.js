@@ -4,14 +4,14 @@
 // (views/coach.js) shows what these return. A message is a list of tips()-shaped items:
 // { title, text, basis?, link? }.
 
-import { computeStats, strikeLine, spareAimFor, progress, speedBands, collectShots } from './stats.js';
+import { computeStats, strikeLine, spareAimFor, progress, speedBands, collectShots, fullRack } from './stats.js';
 import { recentStats, goalStatus, goalText } from './goals.js';
-import { tips, bestCombo } from './tips.js';
+import { tips, bestCombo, spareToWorkOn, noPinsTip } from './tips.js';
 import { frameDone } from './scoring.js';
 import { MIRROR, DEFAULT_LINE } from './spares.js';
 import { TAG, carryNote, ruleOf31 } from './terms.js';
 import { notesAt, alleyNote } from './lanenotes.js';
-import { careReminders, careText } from './balls.js';
+import { careReminders, careText, ballLabel } from './balls.js';
 import { pct, plural, todayISO, toSpeedUnit, SPEED_UNITS } from './util.js';
 
 const board = (b) => Math.min(39, Math.max(1, b));
@@ -57,10 +57,13 @@ export function leaveRead(pins, hand) {
   return null;
 }
 
-// How a first ball hit: 'strike', 'pocket', 'light', 'high' or null. A recorded pin hit counts
-// first, then a missed-arrow tag (a miss toward your hand side ends up light), then the leave.
+// How a first ball hit: 'strike', 'nopins', 'pocket', 'light', 'high' or null. 'nopins' is a
+// ball that knocked down nothing (in the gutter or past every pin): that's the release, not the
+// line, so it isn't read as light or high. Otherwise a recorded pin hit counts first, then a
+// missed-arrow tag (a miss toward your hand side ends up light), then the leave.
 export function ballRead(shot, hand) {
   if (!shot.standing.length) return 'strike';
+  if (fullRack(shot.standing)) return 'nopins';
   if (shot.hit === 'pocket') return 'pocket';
   if (shot.hit === 'light') return 'light';
   if (shot.hit === 'high' || shot.hit === 'brooklyn') return 'high';
@@ -116,7 +119,13 @@ export function gameRead(game, session, db) {
   const count = (r) => recent.filter((x) => x === r).length;
   const basis = (what) => `From your last ${plural(recent.length, 'first ball')}: ${count(what)} ${what}.`;
   const goodEarly = reads.slice(0, -3).filter((r) => r === 'strike' || r === 'pocket').length;
-  if (count('strike') >= 2 && last === 'strike') {
+  if (count('nopins') >= 2 && last === 'nopins') {
+    moves.push({
+      title: 'Gutter balls',
+      text: 'Don\'t move your feet or your arrow: the line isn\'t the problem, the release is. Slow down, let the ball swing like a pendulum, and keep your eyes on your arrow until the ball rolls over it.',
+      basis: `From your last ${plural(recent.length, 'first ball')}: ${count('nopins')} knocked down no pins.`,
+    });
+  } else if (count('strike') >= 2 && last === 'strike') {
     moves.push({ title: 'Keep doing that', text: `Same feet, same arrow, same speed${line ? ` (feet ${line.feet}, arrow ${line.target})` : ''}. Don't change what's working.`, basis: basis('strike') });
   } else if (count('high') >= 2 && last === 'high' && goodEarly >= 2) {
     moves.push({
@@ -225,7 +234,7 @@ export function brief(db, center) {
     const c = care.care[0];
     items.push({
       title: 'Ball care',
-      text: `Your ${care.ball.name} has ${careText(c)}. ${c.key === 'oil'
+      text: `Your ${ballLabel(care.ball, db.balls)} has ${careText(c)}. ${c.key === 'oil'
         ? 'It has soaked up lane oil and hooks less: a pro shop can take it out, or soak it in hot water.'
         : 'Its surface has worn smooth and it hooks less: a pro shop refresh takes minutes, or use a pad at home.'}`,
       link: { href: '#/balls', label: 'My balls' },
@@ -285,7 +294,7 @@ const ARROWS = {
 };
 
 // Your leave seen most often, if you've left it a few times.
-const topLeave = (st) => st.leaves.find((l) => l.standing.length < 10 && l.count >= 3) ?? null;
+const topLeave = (st) => st.leaves.find((l) => l.count >= 3) ?? null;
 
 // The questions worth asking now: [{ key, label }].
 export function questions(db, ctx) {
@@ -344,6 +353,8 @@ function strikeItems(db) {
     title: 'Your strikes',
     text: `${pct(st.strikes, st.firstBalls) ?? 0}% of your first balls over your last ${plural(st.games.length, 'game')} were strikes${st.firstBallAvg == null ? '' : `, knocking down ${st.firstBallAvg.toFixed(1)} pins on average`}. Strikes come from hitting the pocket at a good angle, the same way every time.`,
   }];
+  const noPins = noPinsTip(st);
+  if (noPins) items.push(noPins);
   if (light >= 4 && light >= high * 2) {
     items.push({ title: 'Most misses are light', text: `${light} of your first balls left pins that point to a light hit. Move your feet 2 boards ${side.hand} and keep your arrow, then check again after a few frames.`, basis: `From ${plural(reads.length, 'first ball')}.` });
   } else if (high >= 4 && high >= light * 2) {
@@ -360,10 +371,9 @@ function strikeItems(db) {
 }
 
 function spareItems(db) {
-  const all = computeStats(db.sessions);
   // Your recent games, or all of them when the recent ones have only typed scores.
   const recent = recentStats(db.sessions);
-  const st = recent.spareChances ? recent : all;
+  const st = recent.spareChances ? recent : computeStats(db.sessions);
   const items = [{
     title: 'Your spares',
     text: `You've made ${pct(st.sparesMade, st.spareChances) ?? 0}% of your spares${st === recent ? ' lately' : ''}${st.singleChances ? `, and ${pct(st.singleMade, st.singleChances)}% of single pins` : ''}. Picking up spares is the quickest way to raise your average: every missed spare costs about 10 pins.`,
@@ -371,8 +381,8 @@ function spareItems(db) {
     title: 'The 3-6-9 system',
     text: 'Keep your strike-ball arrow and only move your feet: the farther the pin is from your strike line, the more you move. The spare aim under your line counts the boards for you and learns from your tries.',
   }];
-  const worst = all.leaves.filter((l) => !l.split && l.chances >= 3 && l.made / l.chances < 0.6)
-    .sort((a, b) => a.made / a.chances - b.made / b.chances)[0];
+  // The same leave the Work on tips name.
+  const worst = spareToWorkOn(st);
   if (worst) {
     const aim = spareAimFor(worst.standing, db.sessions, db.practice, db.settings.hand);
     items.push({

@@ -17,7 +17,9 @@ import {
   findNote, saveNote, notesAt, laneWarning, parseLanes, fmtLanes, laneLabel, pairFor, laneKey, notesFor as laneNotesFor, alleyNote, hasAvoid,
   startLaneAfter,
 } from '../js/lanenotes.js';
-import { gamesWith, careStatus, careReminders, renameInSessions, ballUsed } from '../js/balls.js';
+import {
+  gamesWith, careStatus, careReminders, renameInSessions, ballUsed, ballLabel, ballByName, twinProblem, labelsOf, relabelSessions,
+} from '../js/balls.js';
 import { laneOfFrame, ballSplit, laneSplit } from '../js/stats.js';
 import { ruleOf31 } from '../js/terms.js';
 import { leaveRead, ballRead, gameRead, coachContext, answer, brief, questions, recap } from '../js/coach.js';
@@ -260,6 +262,49 @@ test('tips name the leave you keep missing, with an aim', () => {
   const db = normalizeDB({ sessions: [{ id: 'a', date: '2026-10-01', games: [{ id: 'g', frames: [miss, miss, miss, miss] }] }] });
   const tip = tips(computeStats(db.sessions), 'R').find((t) => t.title.startsWith('The 7 '));
   eq(!!tip && tip.text.includes('board 11') && tip.basis.includes('4 tries'), true);
+});
+
+test('a first ball that misses every pin is not a spare leave', () => {
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const gutter = [{ standing: all, hit: 'gutter', feet: 20, target: 10 }, { standing: [1, 2, 4], feet: 30, target: 10 }];
+  const strike = [{ standing: [], feet: 20, target: 10 }];
+  const of = (frames) => normalizeDB({ sessions: [{ id: 'a', date: '2026-10-01', games: [{ id: 'g', frames }] }] }).sessions;
+  const sessions = of([gutter, gutter, gutter, gutter, strike, strike]);
+  const st = computeStats(sessions);
+  eq([st.leaves.length, st.noPins, st.gutters, st.leaveCount], [0, 4, 4, 0]);
+  const list = tips(st, 'R');
+  eq([list[0].title, list[0].text.startsWith('4 of your 6 first balls knocked down no pins (4 in the gutter).'), list.some((t) => t.title.includes('keeps getting away'))],
+    ['Balls that miss all the pins', true, false]);
+  // Entered by its count of 0, it counts too (with no gutter said).
+  const byCount = computeStats(of(countGame([0, 3, 0, 3, 0, 3, 10])));
+  eq([byCount.noPins, byCount.gutters, tips(byCount, 'R')[0].text.includes('gutter)')], [3, 0, false]);
+  // The second ball at a full rack is no try at the 1-2-4: the aim doesn't learn from it.
+  const aim = spareAimFor([1, 2, 4], sessions, [], 'R');
+  const plain = spareAimFor([1, 2, 4], of([strike, strike]), [], 'R');
+  eq([aim.feet, aim.learned], [plain.feet, plain.learned]);
+});
+
+test('the coach sees gutter balls during a game', () => {
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const gutter = [{ standing: all, hit: 'gutter', feet: 20, target: 10 }, { standing: [1, 2, 4] }];
+  const strike = [{ standing: [], feet: 20, target: 10 }];
+  const db = normalizeDB({ sessions: [{ id: 's', date: '2026-10-01', games: [{ id: 'g', frames: [strike, gutter, gutter] }] }] });
+  const r = gameRead(db.sessions[0].games[0], db.sessions[0], db);
+  eq([r.moves[0].title, r.moves[0].basis], ['Gutter balls', 'From your last 3 first balls: 2 knocked down no pins.']);
+  // A missed-arrow tag doesn't make it a light or high hit.
+  eq(ballRead({ standing: all, tags: ['Missed right'] }, 'R'), 'nopins');
+});
+
+test('Work on and the spares answer name the same leave', () => {
+  const miss = (pins) => [{ standing: pins, feet: 20, target: 10 }, { standing: pins }];
+  const made = (pins) => [{ standing: pins, feet: 20, target: 10 }, { standing: [] }];
+  // The 7: made 1 of 4. The 10: missed 3 of 3, but 3 tries aren't enough to say.
+  const frames = [miss([7]), miss([7]), miss([7]), made([7]), miss([10]), miss([10]), miss([10]), made([3]), made([3]), miss([5])];
+  const db = normalizeDB({ sessions: [{ id: 'a', date: '2026-10-01', games: [{ id: 'g', frames }] }] });
+  const ctx = coachContext(db, '2026-10-02');
+  const work = answer('workon', db, ctx).find((t) => t.title.includes('keeps getting away'));
+  const spares = answer('spares', db, ctx).find((t) => t.title.startsWith('Work on'));
+  eq([work?.title, spares?.title], ['The 7 keeps getting away', 'Work on the 7 pin']);
 });
 
 test('carry counts what pocket hits left', () => {
@@ -1087,6 +1132,35 @@ test('your balls: kept tidy, care counted from the games bowled with them', () =
   const data = { sessions: clean.sessions, settings: { last: { ball: 'Phaze II' } } };
   renameInSessions(data, 'Phaze II', 'Phaze 2');
   eq([s1.ball, data.settings.last.ball], ['Phaze 2', 'Phaze 2']);
+});
+
+test('two balls of the same name, told apart by their weights', () => {
+  const a = { id: 'a', name: 'Phaze II', weight: 15, cover: 'reactive', care: {} };
+  const b = { id: 'b', name: 'phaze ii', weight: 14, cover: 'reactive', care: {} };
+  const c = { id: 'c', name: 'Pearl', weight: null, cover: 'plastic', care: {} };
+  const balls = [a, b, c];
+  eq([ballLabel(a, balls), ballLabel(b, balls), ballLabel(c, balls), ballLabel(a, [a, c])], ['Phaze II (15 lb)', 'phaze ii (14 lb)', 'Pearl', 'Phaze II']);
+  // Found by the name with its weight; by the name alone only when it's the only one.
+  eq([ballByName(balls, 'Phaze II (14 lb)')?.id, ballByName(balls, 'Phaze II'), ballByName([a, c], 'phaze ii')?.id, ballByName([a, c], 'Phaze II (15 lb)')?.id],
+    ['b', null, 'a', 'a']);
+  // Saving: a second one needs a different weight, and the first one needs a weight.
+  eq(twinProblem([a, c], null, 'phaze ii', 14), null);
+  eq(twinProblem([a, c], null, 'Phaze II', 15), 'You already have a Phaze II at 15 lb.');
+  eq(twinProblem([a, c], null, 'Phaze II', null).startsWith('You already have a ball called Phaze II.'), true);
+  eq(twinProblem([{ ...a, weight: null }, c], null, 'Phaze II', 14).startsWith('You already have a Phaze II with no weight'), true);
+  eq(twinProblem(balls, a, 'Phaze II', 15), null); // editing a ball keeps its own name
+  // Adding the twin: sessions with the first one follow its new label, and keep counting for it.
+  const db = { balls: [a, c], sessions: [{ ball: 'Phaze II', spareBallName: 'Pearl', games: [{ done: true, frames: [] }] }], settings: { last: { ball: 'Phaze II' } } };
+  let before = labelsOf(db.balls);
+  db.balls.push(b);
+  relabelSessions(db, before);
+  eq([db.sessions[0].ball, db.settings.last.ball, db.sessions[0].spareBallName], ['Phaze II (15 lb)', 'Phaze II (15 lb)', 'Pearl']);
+  eq([gamesWith(db.sessions, a, db.balls), gamesWith(db.sessions, b, db.balls), ballUsed(db.sessions, b, db.balls)], [1, 0, false]);
+  // Deleting the twin: the plain name comes back.
+  before = labelsOf(db.balls);
+  db.balls.pop();
+  relabelSessions(db, before);
+  eq(db.sessions[0].ball, 'Phaze II');
 });
 
 test('by ball and by lane: first balls split by the ball and the lane', () => {

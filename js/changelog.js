@@ -11,6 +11,17 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261222-1816',
+    title: 'Automatic backups, a smarter coach, and twin balls',
+    items: [
+      "Automatic backups: each day you open the app, it keeps a copy of your data on this phone, the last 3. Settings → Automatic backups lists them; tap Restore to go back to one (and Undo last restore if you change your mind). They undo a mistake, but they're lost with the browser's data, so still save a backup to Drive now and then.",
+      "A first ball that misses every pin is no longer called a spare you keep missing (\"the 1-2-3-4-5-6-7-8-9-10\"). The coach now says how to stop gutter balls, during a game too: it's the release, not your line.",
+      "The coach's \"Work on\" and \"How do I make more spares?\" now name the same spare, from your recent games.",
+      "My balls: two balls with the same name are fine when their weights differ. They show as Phaze II (15 lb) and Phaze II (14 lb) wherever you pick a ball, and your games with the first one stay with it.",
+      "Ball care: tapped Surface refreshed or Oil taken out by mistake? Tap Undo in the message. Or open Change the counts on the ball and type the right number of games.",
+    ],
+  },
+  {
     version: 'v20261222-0848',
     title: 'Bowling Tracker is now Tenpin Notebook',
     items: [

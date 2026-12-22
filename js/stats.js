@@ -1,10 +1,10 @@
 // Stat calculations over sessions. Pure functions, no DOM.
 
-import { pinsBefore, isFreshRack, isSplit, frameDone, scoreGame } from './scoring.js';
+import { pinsBefore, isFreshRack, isSplit, frameDone, scoreGame, ALL_PINS } from './scoring.js';
 import { spareAim, keyPin, adjustAim } from './spares.js';
 import { TAG } from './terms.js';
 import { parseLanes } from './lanenotes.js';
-import { ballById } from './balls.js';
+import { ballById, ballLabel } from './balls.js';
 import { avg, pct, toSpeedUnit } from './util.js';
 
 // ---------- Cache ----------
@@ -112,6 +112,9 @@ export function finishedGames(sessions) {
 // score counts for scores (average, high, series), not for what needs every frame of a game.
 const fullyLogged = (games) => games.filter((x) => x.game.typed == null);
 
+// All ten pins standing after a first ball: it knocked down nothing.
+export const fullRack = (standing) => standing.length === ALL_PINS.length;
+
 export function computeStats(sessions) {
   return kept('stats', sessions, () => statsOf(sessions));
 }
@@ -137,6 +140,10 @@ function statsOf(sessions) {
   const multiChances = spareChances.filter((x) => seen(x) && x.shot.standing.length > 1 && !isSplit(x.shot.standing));
   const multiMade = multiChances.filter((x) => x.next.standing.length === 0);
   const splits = leaveShots.filter((x) => seen(x) && isSplit(x.shot.standing));
+  // First balls that knocked down nothing (in the gutter, or past every pin). All ten pins
+  // still stand, but that's a first ball that missed, not a spare leave: they're counted here
+  // and left out of the leaves and the spare aim.
+  const noPinShots = first.filter((x) => fullRack(x.shot.standing));
 
   // Spares by the ball they were thrown with, where "which ball" was logged on the spare ball.
   const spareBalls = { spare: { n: 0, made: 0 }, strike: { n: 0, made: 0 } };
@@ -164,7 +171,7 @@ function statsOf(sessions) {
   // Most common leaves after the first ball, with the spare lines tried on each.
   const leaveMap = new Map();
   for (const x of leaveShots) {
-    if (!seen(x)) continue;
+    if (!seen(x) || fullRack(x.shot.standing)) continue;
     const k = x.shot.standing.join('-');
     const e = leaveMap.get(k) ?? {
       standing: x.shot.standing, count: 0, chances: 0, made: 0, split: isSplit(x.shot.standing), lines: new Map(), history: [],
@@ -300,7 +307,10 @@ function statsOf(sessions) {
     splitChances: splitChances.length,
     splitMade: splitMade.length,
     splits: splits.length,
-    leaveCount: leaveShots.length,
+    // First balls that left some pins standing, but not all ten.
+    leaveCount: leaveShots.length - noPinShots.length,
+    noPins: noPinShots.length,
+    gutters: noPinShots.filter((x) => x.shot.hit === 'gutter').length,
     spareBalls,
     frames, opens,
     // Games logged ball by ball, and their open frames a game (null when there are none).
@@ -388,7 +398,7 @@ const missOf = (tags) => (tags.includes(TAG.missedLeft) ? 'left' : tags.includes
 function spareTries(sessions, practice, pin, hand, line) {
   const out = [];
   for (const x of collectShots(sessions)) {
-    if (!x.fresh || !x.shot.standing.length || x.shot.unknown || !x.next || keyPin(x.shot.standing, hand) !== pin) continue;
+    if (!x.fresh || !x.shot.standing.length || fullRack(x.shot.standing) || x.shot.unknown || !x.next || keyPin(x.shot.standing, hand) !== pin) continue;
     const from = x.shot.feet != null ? { feet: x.shot.feet, target: x.shot.target } : line;
     const aim = spareAim(x.shot.standing, from, hand);
     out.push({ date: x.session.date, offset: x.next.feet == null ? null : x.next.feet - aim.feet, made: !x.next.standing.length, miss: missOf(x.next.tags) });
@@ -709,11 +719,12 @@ export const SPLIT_MIN = 10; // first balls a ball or lane needs before it's com
 // First balls by the ball they were thrown with: the ball logged on that throw (one of
 // `balls`), else the session's ball. [{ name, n, strikes, pins, hitN, pocket }], most used first.
 export function ballSplit(sessions, balls) {
-  return kept(`balls:${balls.map((b) => `${b.id}=${b.name}`).join(',')}`, sessions, () => {
+  return kept(`balls:${balls.map((b) => `${b.id}=${ballLabel(b, balls)}`).join(',')}`, sessions, () => {
     const map = new Map();
     for (const x of collectShots(sessions)) {
       if (!x.fresh) continue;
-      const name = ballById(balls, x.shot.ball)?.name ?? x.session.ball;
+      const own = ballById(balls, x.shot.ball);
+      const name = own ? ballLabel(own, balls) : x.session.ball;
       if (!name) continue;
       const e = map.get(name) ?? { name, n: 0, strikes: 0, pins: 0, hitN: 0, pocket: 0 };
       e.n++;
