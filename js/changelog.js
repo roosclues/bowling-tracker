@@ -11,6 +11,15 @@ export function notesFor(version) {
 
 export const CHANGELOG = [
   {
+    version: 'v20261223-1636',
+    title: 'House balls, What to log at the top, and typed boards',
+    items: [
+      "Bowling with a house ball? When you start a session, House ball sits next to your own balls, for your ball and your spare ball: tap it and type its weight. With What to log: Everything, Which ball lists tonight's house ball too.",
+      "What to log is now a line under the frame number on the game screen. Tap Change to switch, say from Everything back to Pins only, in the middle of a game.",
+      "Feet, arrow and breakpoint each have a box: tap the number and type the board. The ‹ › buttons still move it one board.",
+    ],
+  },
+  {
     version: 'v20261222-1816',
     title: 'Automatic backups, a smarter coach, and twin balls',
     items: [

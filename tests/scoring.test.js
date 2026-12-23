@@ -19,6 +19,7 @@ import {
 } from '../js/lanenotes.js';
 import {
   gamesWith, careStatus, careReminders, renameInSessions, ballUsed, ballLabel, ballByName, twinProblem, labelsOf, relabelSessions,
+  houseLabel, houseWeight, lastHouseWeight, sessionHouseBall,
 } from '../js/balls.js';
 import { laneOfFrame, ballSplit, laneSplit } from '../js/stats.js';
 import { ruleOf31 } from '../js/terms.js';
@@ -1174,6 +1175,21 @@ test('by ball and by lane: first balls split by the ball and the lane', () => {
   eq(ballSplit(sessions, balls).map((r) => [r.name, r.n, r.strikes]), [['Phaze', 12, 12], ['Hammer', 10, 0]]);
   // The pair: frames 1, 3, 5, 7, 9 on 13; 2, 4, 6, 8 and the 10th (3 strikes) on 14.
   eq(laneSplit(sessions).map((r) => [r.lane, r.n, r.strikes, r.chances, r.made]), [['7', 10, 0, 10, 0], ['14', 7, 7, 0, 0], ['13', 5, 5, 0, 0]]);
+});
+
+test('house balls: named by the session, with their weight', () => {
+  eq([houseLabel(12), houseLabel(null)], ['House ball 12 lb', 'House ball']);
+  eq([houseWeight('House ball 12 lb'), houseWeight('house ball 9lb'), houseWeight('House ball'), houseWeight('Old house ball'), houseWeight('House 12 lb'), houseWeight('')],
+    [{ weight: 12 }, { weight: 9 }, { weight: null }, null, null, null]);
+  const sessions = [{ ball: 'House ball 14 lb' }, { ball: 'Phaze', spareBallName: 'House ball 10 lb' }, { ball: 'House ball' }];
+  eq([lastHouseWeight(sessions), lastHouseWeight(sessions.slice(0, 1)), lastHouseWeight([{ ball: 'Phaze' }])], [10, 14, null]);
+  // One of your balls called "House ball" is yours, not the center's.
+  const mine = [{ id: 'h', name: 'House ball', weight: null }];
+  eq([sessionHouseBall(sessions[1], true, []), sessionHouseBall(sessions[1], false, []), sessionHouseBall(sessions[2], false, mine)], ['House ball 10 lb', null, null]);
+  // First balls: one thrown with the house spare ball counts for it, not the session's ball.
+  const frames = game(Array(12).fill(10)).map((shots, f) => shots.map((x) => ({ ...x, spareBall: f === 0 })));
+  const split = ballSplit([{ id: 's', center: 'Zone', lane: '', ball: 'Phaze', spareBallName: 'House ball 10 lb', games: [{ id: 'g', done: true, score: 300, frames }] }], []);
+  eq(split.map((r) => [r.name, r.n]), [['Phaze', 11], ['House ball 10 lb', 1]]);
 });
 
 test('the Rule of 31', () => {

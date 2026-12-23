@@ -4,7 +4,7 @@ import { pinsBefore, isFreshRack, isSplit, frameDone, scoreGame, ALL_PINS } from
 import { spareAim, keyPin, adjustAim } from './spares.js';
 import { TAG } from './terms.js';
 import { parseLanes } from './lanenotes.js';
-import { ballById, ballLabel } from './balls.js';
+import { ballById, ballLabel, sessionHouseBall } from './balls.js';
 import { avg, pct, toSpeedUnit } from './util.js';
 
 // ---------- Cache ----------
@@ -717,14 +717,15 @@ export function scoreSpread(stats) {
 export const SPLIT_MIN = 10; // first balls a ball or lane needs before it's compared
 
 // First balls by the ball they were thrown with: the ball logged on that throw (one of
-// `balls`), else the session's ball. [{ name, n, strikes, pins, hitN, pocket }], most used first.
+// `balls`), else the session's house spare ball when the throw says it was the spare ball, else
+// the session's ball. [{ name, n, strikes, pins, hitN, pocket }], most used first.
 export function ballSplit(sessions, balls) {
   return kept(`balls:${balls.map((b) => `${b.id}=${ballLabel(b, balls)}`).join(',')}`, sessions, () => {
     const map = new Map();
     for (const x of collectShots(sessions)) {
       if (!x.fresh) continue;
       const own = ballById(balls, x.shot.ball);
-      const name = own ? ballLabel(own, balls) : x.session.ball;
+      const name = own ? ballLabel(own, balls) : (x.shot.spareBall === true && sessionHouseBall(x.session, true, balls)) || x.session.ball;
       if (!name) continue;
       const e = map.get(name) ?? { name, n: 0, strikes: 0, pins: 0, hitN: 0, pocket: 0 };
       e.n++;

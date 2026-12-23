@@ -17,7 +17,7 @@ import { esc, fmtPct, go, avg, plural, fmtSpeed, toast, tapGuard } from '../util
 import { topbar, icon, tipsHTML } from '../ui.js';
 import { reopenLastBall, ballsWithoutLine, resetEntry } from './game.js';
 import { showLanes, laneNoteRow } from './lanes.js';
-import { ballById, ballLabel } from '../balls.js';
+import { ballById, ballLabel, sessionHouseBall } from '../balls.js';
 import { showStatsTab } from './stats.js';
 import { milestones, milestonesForGame } from '../milestones.js';
 import { shareGame, gameSummaryLine } from '../share.js';
@@ -33,7 +33,7 @@ function milestonePill(list) {
 const MIN_FOR_AVERAGE = 3;
 const shareOnce = tapGuard(1500); // drawing the picture takes a moment; one share sheet per tap
 
-function shotRow(shots, i, m, f) {
+function shotRow(session, shots, i, m, f) {
   const s = shots[i];
   const fresh = isFreshRack(shots, i);
   const left = s.standing.length;
@@ -47,7 +47,10 @@ function shotRow(shots, i, m, f) {
   if (s.breakpoint != null) parts.push(`Breakpoint ${s.breakpoint}`);
   if (s.hit) parts.push(hitLabel(s.hit));
   const ball = ballById(db.balls, s.ball);
+  // No ball of yours, but which one it was: tonight's house ball, when the session names one.
+  const house = !ball && typeof s.spareBall === 'boolean' ? sessionHouseBall(session, s.spareBall, db.balls) : null;
   if (ball) parts.push(esc(ballLabel(ball, db.balls)));
+  else if (house) parts.push(esc(house));
   else if (s.spareBall) parts.push('Spare ball');
   if (s.speed != null) parts.push(fmtSpeed(s.speed, db.settings.speedUnit));
   const split = fresh && seen && isSplit(s.standing);
@@ -172,7 +175,7 @@ export function render(root, sid, gid) {
       <div class="frames-review">
         ${game.frames.map((shots, f) => {
           const m = marks(shots);
-          return `<div class="fr"><div class="fr-n">${f + 1}</div><div class="fr-shots">${shots.map((_, i) => shotRow(shots, i, m, f)).join('')}</div></div>`;
+          return `<div class="fr"><div class="fr-n">${f + 1}</div><div class="fr-shots">${shots.map((_, i) => shotRow(session, shots, i, m, f)).join('')}</div></div>`;
         }).join('')}
       </div>
 

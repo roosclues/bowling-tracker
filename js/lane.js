@@ -1,6 +1,7 @@
 // Tappable top-down lane: breakpoint band (top), arrows band (middle), approach (bottom).
 // Boards are counted from the bowler's hand side, so the drawing flips for left-handers.
 // Without the breakpoint, the top band is cropped off and only feet and arrow can be set.
+// Under it, each one has a box to type its board in, ‹ › to move it a board, and × to clear it.
 
 import { arrowLabel, feetLabel, infoButton } from './terms.js';
 import { icon } from './ui.js';
@@ -81,6 +82,15 @@ function markersSVG(v, hand) {
 }
 
 const LABELS = { feet: feetLabel, target: arrowLabel, breakpoint: (b) => (b == null ? '–' : `Board ${b}`) };
+// Under a row's name, what its board is on the lane: "center dot", "2nd arrow", or nothing.
+const subOf = (k, board) => (board == null ? '' : LABELS[k](board).split(' · ')[1] ?? '');
+
+// A board typed in a box: a whole number from 1 to 39, else null.
+export function boardOf(v) {
+  const n = Number(v);
+  return String(v).trim() && Number.isInteger(n) && n >= 1 && n <= 39 ? n : null;
+}
+
 const NAMES = { feet: 'Feet', target: 'Arrow', breakpoint: 'Breakpoint' };
 const TERMS = { feet: 'feet', target: 'arrows', breakpoint: 'breakpoint' };
 
@@ -92,8 +102,8 @@ export function mountLane(container, { hand, value, onChange, breakpoint = true 
     <div class="lane-readout">
       ${(breakpoint ? ['feet', 'target', 'breakpoint'] : ['feet', 'target']).map((k) => `
         <div class="lr-row" data-k="${k}">
-          <span class="lr-name">${NAMES[k]} ${infoButton(TERMS[k])}</span>
-          <span class="lr-val"></span>
+          <span class="lr-name"><span class="lr-text"><span class="lr-title">${NAMES[k]} ${infoButton(TERMS[k])}</span><small class="lr-sub"></small></span></span>
+          <span class="lr-val"><input class="board-input" type="number" inputmode="numeric" min="1" max="39" step="1" placeholder="–" data-k="${k}" aria-label="${NAMES[k]} board"></span>
           <span class="lr-btns">
             <button type="button" class="step" data-k="${k}" data-d="${hand === 'L' ? -1 : 1}" aria-label="${NAMES[k]} left">${icon('chevL', 18)}</button>
             <button type="button" class="step" data-k="${k}" data-d="${hand === 'L' ? 1 : -1}" aria-label="${NAMES[k]} right">${icon('chevR', 18)}</button>
@@ -109,7 +119,10 @@ export function mountLane(container, { hand, value, onChange, breakpoint = true 
     markers.innerHTML = markersSVG(value, hand);
     for (const row of container.querySelectorAll('.lr-row')) {
       const k = row.dataset.k;
-      row.querySelector('.lr-val').textContent = LABELS[k](value[k]);
+      const box = row.querySelector('.board-input');
+      // A box being typed in keeps what's typed while it says this board.
+      if (document.activeElement !== box || boardOf(box.value) !== value[k]) box.value = value[k] ?? '';
+      row.querySelector('.lr-sub').textContent = subOf(k, value[k]);
       row.classList.toggle('unset', value[k] == null);
     }
   }
@@ -149,7 +162,25 @@ export function mountLane(container, { hand, value, onChange, breakpoint = true 
     dragZone = null;
   });
 
-  container.querySelector('.lane-readout').addEventListener('click', (e) => {
+  // A board typed in moves the marker as you type. Leaving the box empty clears it (like ×);
+  // leaving it with something else that isn't a board puts the board back. Enter is done.
+  const readout = container.querySelector('.lane-readout');
+  readout.addEventListener('input', (e) => {
+    const box = e.target.closest('.board-input');
+    const n = box && boardOf(box.value);
+    if (n != null) set(box.dataset.k, n);
+  });
+  readout.addEventListener('change', (e) => {
+    const box = e.target.closest('.board-input');
+    if (!box) return;
+    if (!box.value.trim() && !box.validity.badInput) set(box.dataset.k, null);
+    box.value = value[box.dataset.k] ?? '';
+  });
+  readout.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('.board-input')) e.target.blur();
+  });
+
+  readout.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn || btn.classList.contains('info')) return;
     const k = btn.dataset.k;

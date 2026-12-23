@@ -25,7 +25,7 @@ import { normalizeDB, compactJSON } from './normalize.js';
 import { dataChanged, laneOfFrame } from './stats.js';
 import { goalsCrossed } from './goals.js';
 import { startLaneAfter } from './lanenotes.js';
-import { ballById, ballLabel } from './balls.js';
+import { ballById, ballLabel, sessionHouseBall } from './balls.js';
 import { todayISO, uid } from './util.js';
 
 const KEY = 'bowltrack.v1';
@@ -339,10 +339,13 @@ export async function exportCSV({ share = false } = {}) {
   const header = ['date', 'center', 'lane', 'ball', 'oil', 'game', 'game_score', 'frame', 'ball_in_frame',
     'pins_down', 'pins_left', 'feet_board', 'arrow_board', 'breakpoint_board', 'pin_hit', 'speed_mph', 'ball_used', 'tags', 'note', 'session_notes', 'league',
     'oil_length_ft', 'frame_lane'];
-  // Your ball's name when it was logged, else whether it was the spare ball or the strike ball.
-  const ballUsed = (shot) => {
+  // Your ball's name when it was logged, else the session's house ball it was thrown with, else
+  // whether it was the spare ball or the strike ball.
+  const ballUsed = (shot, s) => {
     const ball = ballById(db.balls, shot.ball);
-    return ball ? ballLabel(ball, db.balls) : shot.spareBall == null ? '' : shot.spareBall ? 'spare' : 'strike';
+    if (ball) return ballLabel(ball, db.balls);
+    if (shot.spareBall == null) return '';
+    return sessionHouseBall(s, shot.spareBall, db.balls) ?? (shot.spareBall ? 'spare' : 'strike');
   };
   const rows = [header];
   for (const s of db.sessions) {
@@ -352,7 +355,7 @@ export async function exportCSV({ share = false } = {}) {
         const lane = laneOfFrame(s, g, fi) ?? '';
         shots.forEach((shot, si) => {
           rows.push([s.date, s.center, s.lane, s.ball, s.oil, gi + 1, g.score, fi + 1, si + 1, k[si],
-            shot.unknown ? 'unknown' : shot.standing.join(' '), shot.feet, shot.target, shot.breakpoint, shot.hit, shot.speed, ballUsed(shot),
+            shot.unknown ? 'unknown' : shot.standing.join(' '), shot.feet, shot.target, shot.breakpoint, shot.hit, shot.speed, ballUsed(shot, s),
             (shot.tags || []).join('; '), shot.note, s.notes, s.league ? 'yes' : '', s.oilLength, lane]);
         });
       });

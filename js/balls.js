@@ -136,6 +136,37 @@ export function relabelSessions(db, before) {
 }
 export const labelsOf = (balls) => new Map(balls.map((b) => [b.id, ballLabel(b, balls)]));
 
+// A house ball (the bowling center's, not one of yours) isn't kept in db.balls: a session names
+// it, as "House ball 12 lb", or "House ball" when its weight wasn't given.
+export const HOUSE_MIN = 6;
+export const HOUSE_MAX = 16;
+export const houseLabel = (weight) => (weight ? `House ball ${weight} lb` : 'House ball');
+
+// For a session's ball name: { weight } (null when not given) if it's a house ball, else null.
+export function houseWeight(name) {
+  const m = /^house ball(?:\s+(\d+)\s*lb)?$/i.exec(String(name ?? '').trim());
+  return m ? { weight: m[1] ? Number(m[1]) : null } : null;
+}
+
+// The house ball a session names as its ball (spare false) or its spare ball (spare true), or
+// null. A throw with no ball of yours that says which (shot.spareBall) was thrown with it.
+// `balls`: all your balls, so one of yours called "House ball" isn't taken for the center's.
+export function sessionHouseBall(session, spare, balls) {
+  const name = spare ? session?.spareBallName : session?.ball;
+  return houseWeight(name) && !ballByName(balls, name) ? name : null;
+}
+
+// The weight of the last house ball you bowled with, to start the weight box from, or null.
+export function lastHouseWeight(sessions) {
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    for (const name of [sessions[i].ball, sessions[i].spareBallName]) {
+      const w = houseWeight(name)?.weight;
+      if (w) return w;
+    }
+  }
+  return null;
+}
+
 // Whether `ball` was ever used: named by a session or logged on a throw. Used balls are retired
 // rather than deleted, so their games keep their ball.
 export function ballUsed(sessions, ball, balls = [ball]) {

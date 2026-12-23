@@ -120,9 +120,25 @@ async function ball(standing = []) {
   await tapPins(standing);
   await click('#saveBtn');
 }
-const laneVal = (k) => text(`.lr-row[data-k="${k}"] .lr-val`);
+// A lane row as words: "Board 20 · center dot" from its box and the line under its name, '–' when unset.
+const laneVal = (k) => {
+  const v = $(`.lr-row[data-k="${k}"] .board-input`)?.value;
+  return v ? [`Board ${v}`, text(`.lr-row[data-k="${k}"] .lr-sub`)].filter(Boolean).join(' · ') : '–';
+};
 // The carried-over line row: "20 10" for feet 20, arrow 10.
-const lineRow = () => `${text('#feetVal')} ${text('#targetVal')}`;
+const lineRow = () => `${$('#feetVal')?.value} ${$('#targetVal')?.value}`;
+// Types `v` in a board box, as the keyboard does; with `leave`, then leaves the box.
+async function typeBoard(sel, v, leave = false) {
+  const box = $(sel);
+  box.focus();
+  box.value = v;
+  box.dispatchEvent(new W.Event('input', { bubbles: true }));
+  if (leave) {
+    box.dispatchEvent(new W.Event('change', { bubbles: true }));
+    box.blur();
+  }
+  await sleep(30);
+}
 const tabsShown = () => W.getComputedStyle($('.tabbar')).display !== 'none';
 
 let SW_VERSION = '';
@@ -876,9 +892,24 @@ async function run() {
   check('a nudge keeps the pins tapped', $('#pins .pin[data-pin="10"]').classList.contains('up') && text('#saveBtn') === 'Save · 9 pins', text('#saveBtn'));
   await click('[aria-label="Arrow right"]');
   check('Arrow right moves a left-hander a board higher', lineRow() === '4 11', lineRow());
+  // A board can be typed: it counts as you type, and a box left without a board gets it back.
+  await typeBoard('#feetVal', '7');
+  await click('[aria-label="Feet left"]');
+  check('feet typed in the line row count as you type', lineRow() === '6 11', lineRow());
+  await typeBoard('#feetVal', '45', true);
+  check('a box left with a number that isn\'t a board gets its board back', lineRow() === '6 11', lineRow());
+  await typeBoard('#feetVal', '4', true);
   stopAt('feetarrow');
   await click('[data-act="line"]');
   check('Feet & arrow: the lane has no breakpoint', !!$('#lane') && !$('.lr-row[data-k="breakpoint"]') && laneVal('feet') === 'Board 4', laneVal('feet'));
+  await typeBoard('.lr-row[data-k="feet"] .board-input', '20');
+  check('a board typed under the lane moves its marker as you type', laneVal('feet') === 'Board 20 · center dot' && $('#lane .mk-feet').getAttribute('x') === '205',
+    `${laneVal('feet')} ${$('#lane .mk-feet')?.getAttribute('x')}`);
+  stopAt('typedfeet');
+  await typeBoard('.lr-row[data-k="feet"] .board-input', '', true);
+  check('an emptied box clears the board, like ×', laneVal('feet') === '–' && !$('#lane .mk-feet'), laneVal('feet'));
+  await typeBoard('.lr-row[data-k="feet"] .board-input', '4', true);
+  check('and a board typed again is back on the lane', laneVal('feet') === 'Board 4' && !!$('#lane .mk-feet'), laneVal('feet'));
   await tapLane('target', 12, 'L');
   await tapPins([10]); // a strike after all
   await click('#saveBtn');
@@ -1785,6 +1816,19 @@ async function run() {
     await click('#saveBtn');
     check('and saves both', g(1).frames[2][0].feet === 18 && g(1).frames[2][0].target === 12, JSON.stringify(g(1).frames[2][0]));
 
+    // What to log: a folded line right under the frame heading; Change unfolds the four choices.
+    check('What to log is one folded line under the frame heading', $('.shot-head').nextElementSibling === $('#logLevel') && !$('#logLevel').open
+      && text('#logLevel summary').startsWith('What to log: Feet & arrow'), text('#logLevel summary'));
+    await click('#logLevel summary');
+    check('Change unfolds the four choices', $('#logLevel').open && D.querySelectorAll('#logLevel [data-log]').length === 4 && !!$('#logLevel .info[data-term="log"]'));
+    stopAt('logline');
+    await click('#logLevel [data-log="pins"]');
+    check('picking one switches and folds the line back up', db().settings.log === 'pins' && !$('#logLevel').open && text('#logLevel summary').startsWith('What to log: Pins only') && !$('#lineCard'),
+      `${db().settings.log} ${text('#logLevel summary')}`);
+    await click('#logLevel summary');
+    await click('#logLevel [data-log="line"]');
+    check('and back to Feet & arrow', db().settings.log === 'line' && !!$('#lineCard') && lineRow() === '18 12', lineRow());
+
     // Changing What to log in the middle of a ball keeps what you set.
     await click('[data-nudge="feet"]');
     await tapPins([10]);
@@ -2037,7 +2081,7 @@ async function run() {
     // The session form: the ball as chips, the pair chip on the lane box, the oil length's Rule of 31.
     await nav('#/new');
     $('#sessionMore').open = true;
-    check('the form offers your balls as chips: your only strike ball and spare ball picked', D.querySelectorAll('#ballPick .chip').length === 1 && D.querySelectorAll('#sparePick .chip').length === 1
+    check('the form offers your balls as chips: your only strike ball and spare ball picked', D.querySelectorAll('#ballPick [data-ball-pick]').length === 1 && D.querySelectorAll('#sparePick [data-spare-pick]').length === 1
       && $('#ballPick [data-ball-pick="Phaze II"]').classList.contains('on') && !!$('#ballPick [data-ball-pick="Old house ball"]') === false
       && $('#sparePick [data-spare-pick="Pearl spare"]').classList.contains('on') && !$('#ball') && text('#moreSub').startsWith('Phaze II'), text('#sessionMore summary'));
     await setField('#lane', '13');
@@ -2171,6 +2215,43 @@ async function run() {
     stopAt('twinballs');
     await nav('#/new');
     check('the session form tells them apart', !!$('#ballPick [data-ball-pick="Phaze II (15 lb)"]') && !!$('#ballPick [data-ball-pick="Phaze II (14 lb)"]'), text('#ballPick'));
+
+    // A house ball: picked with its weight, for the ball or the spare ball, and offered in the game.
+    $('#sessionMore').open = true;
+    check('House ball sits after your balls, for the ball and the spare ball', !!$('#ballPick [data-ball-house]') && !!$('#sparePick [data-spare-house]')
+      && $('#ballHouseRow').hidden && $('#spareHouseRow').hidden, text('#ballPick'));
+    await click('#ballPick [data-ball-house]');
+    check('House ball asks for its weight, and is the only ball picked', !$('#ballHouseRow').hidden && $('#ballPick [data-ball-house]').classList.contains('on')
+      && !$('#ballPick [data-ball-pick].on') && $('#ballHouseWeight').value === '', text('#ballPick'));
+    await setField('#center', 'House Lanes');
+    await setField('#ballHouseWeight', '25');
+    $('#sessionForm').requestSubmit();
+    await sleep(120);
+    check('a weight that isn\'t a ball\'s is refused', W.location.hash === '#/new' && text('#toast .toast-msg') === 'House balls weigh 6 to 16 lb', text('#toast .toast-msg'));
+    await setField('#ballHouseWeight', '12');
+    check('More details says which ball', text('#moreSub').startsWith('House ball 12 lb'), text('#moreSub'));
+    stopAt('houseball');
+    $('#sessionForm').requestSubmit();
+    await sleep(120);
+    const houseSession = () => db().sessions.find((s) => s.center === 'House Lanes');
+    check('the session names the house ball, and keeps your spare ball', houseSession()?.ball === 'House ball 12 lb' && houseSession().spareBallName === 'Pearl spare', JSON.stringify(houseSession()));
+    const hg = () => houseSession().games.at(-1);
+    $('#more').open = true;
+    check('Which ball offers tonight\'s house ball, picked to start with', text('#moreBody [data-house="strike"]') === 'House ball 12 lb' && $('#moreBody [data-house="strike"]').classList.contains('on')
+      && !$('#moreBody [data-ball-id].on') && text('#moreSub') === 'optional · House ball 12 lb', text('#moreSub'));
+    await ball([10]);
+    check('a ball thrown with it saves no ball of yours', hg().frames[0][0].ball === undefined && hg().frames[0][0].spareBall === false, JSON.stringify(hg().frames[0][0]));
+    check('the spare starts on your spare ball', $('#moreBody [data-ball-id].on')?.textContent === 'Pearl spare' && !$('#moreBody [data-house].on'), text('#moreSub'));
+    await click('#moreBody [data-house="strike"]');
+    check('one tap switches to the house ball', $('#moreBody [data-house="strike"]').classList.contains('on') && !$('#moreBody [data-ball-id].on') && text('#moreSub') === 'optional · House ball 12 lb', text('#moreSub'));
+    await ball([]);
+    check('and the spare is saved with it', hg().frames[0][1].ball === undefined && hg().frames[0][1].spareBall === false, JSON.stringify(hg().frames[0][1]));
+    check('the next first ball carries the house ball over', $('#moreBody [data-house="strike"]').classList.contains('on'), text('#moreSub'));
+    for (let i = 0; i < 11; i++) await ball([]);
+    check('the summary names the house ball', W.location.hash.startsWith('#/summary/') && text('.frames-review .fr').includes('House ball 12 lb'), text('.frames-review .fr'));
+    await nav('#/new');
+    check('a new session starts from last time\'s house ball and its weight', $('#ballPick [data-ball-house]').classList.contains('on') && !$('#ballHouseRow').hidden
+      && $('#ballHouseWeight').value === '12', `${text('#ballPick')} ${$('#ballHouseWeight').value}`);
     await nav('#/');
   }
 }

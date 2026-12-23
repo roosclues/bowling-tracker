@@ -1,6 +1,6 @@
 // Session setup form and session detail (games, how the session went, tips, feet moves, the two
 // lanes of a pair, your note on the lane). The form shows your lane notes as you type the center
-// and lane, offers your balls as chips, and the Rule of 31 for a pattern's length.
+// and lane, offers your balls and a house ball as chips, and the Rule of 31 for a pattern's length.
 
 import { db, save, findSession, findGame, newGame, requestPersist, unstampGoals, sortSessions, moveGame, addSession } from '../storage.js';
 import { computeStats, seriesOf, sessionMoves, MOVE_MIN, spareAimFor, laneSplit } from '../stats.js';
@@ -12,7 +12,7 @@ import { esc, todayISO, fmtDate, go, toast, avg, fmtPct, plural, pct } from '../
 import { showStatsFor } from './stats.js';
 import { showLanes, laneNoteRow, laneBoxHTML, mountLanePair } from './lanes.js';
 import { notesFor, alleyNote, noteSummary, laneWarning, hasAvoid, fmtLanes, laneLabel, pairLanes } from '../lanenotes.js';
-import { activeBalls, ballByName, ballLabel } from '../balls.js';
+import { activeBalls, ballByName, ballLabel, houseLabel, houseWeight, lastHouseWeight, HOUSE_MIN, HOUSE_MAX } from '../balls.js';
 import { OIL_MIN, OIL_MAX } from '../normalize.js';
 
 const OILS = ['Unknown', 'House shot', 'Sport / league pattern', 'Dry lanes', 'Oily lanes'];
@@ -28,18 +28,38 @@ const oilHintText = (v) => {
   return ft == null ? `Pattern lengths are ${OIL_MIN} to ${OIL_MAX} feet.` : `Rule of 31: aim for your ball to turn near board ${ruleOf31(ft)} (${ft} − 31).`;
 };
 
-// Which of your balls a new session starts with: last time's, if it's still one of yours, else
-// your only ball of that kind. '' when that isn't clear.
+// Which of your balls a new session starts with: last time's, if it's still one of yours or was
+// a house ball, else your only ball of that kind. '' when that isn't clear.
 function startBall(name, list) {
   const known = name && ballByName(list, name);
-  return known ? ballLabel(known, db.balls) : list.length === 1 ? ballLabel(list[0], db.balls) : '';
+  if (known) return ballLabel(known, db.balls);
+  if (houseWeight(name)) return name;
+  return list.length === 1 ? ballLabel(list[0], db.balls) : '';
 }
 
-// One chip per ball name; the picked one is on. Tap it again to pick none.
-const ballChips = (names, picked, kind) => names.map((n) => {
-  const on = n === picked;
-  return `<button type="button" class="chip${on ? ' on' : ''}" data-${kind}-pick="${esc(n)}" aria-pressed="${on}">${esc(n)}</button>`;
-}).join('');
+// A ball name that's a house ball (not one of yours named like one).
+const isHouse = (name) => !!houseWeight(name) && !ballByName(db.balls, name);
+
+// One chip per ball name, then House ball; the picked one is on. Tap it again to pick none.
+const ballChips = (names, picked, house, kind) => [
+  ...names.map((n) => {
+    const on = !house && n === picked;
+    return `<button type="button" class="chip${on ? ' on' : ''}" data-${kind}-pick="${esc(n)}" aria-pressed="${on}">${esc(n)}</button>`;
+  }),
+  `<button type="button" class="chip${house ? ' on' : ''}" data-${kind}-house aria-pressed="${house}">House ball</button>`,
+].join('');
+
+// Under the chips while House ball is picked: its weight, from the session or your last house ball.
+// No min or max on the box: the browser would refuse the form without saying why while More
+// details is folded. Saving checks the weight instead.
+const houseWeightBox = (kind, name, house) => {
+  const known = isHouse(name) ? houseWeight(name).weight : lastHouseWeight(db.sessions);
+  return `
+          <div class="house-weight" id="${kind}HouseRow"${house ? '' : ' hidden'}>
+            <label for="${kind}HouseWeight">House ball weight (lb)</label>
+            <input id="${kind}HouseWeight" type="number" inputmode="numeric" placeholder="e.g. 12" value="${known ?? ''}">
+          </div>`;
+};
 
 // Under the form's What to log choices: what the picked one asks for.
 const logHint = (level) => ({
@@ -83,15 +103,34 @@ export function renderForm(root, sid) {
   };
   let level = db.settings.log;
   const leagueOn = db.settings.league.on;
-  // With your balls saved, the ball is picked from chips. A session that names a ball that isn't
-  // one of them (typed before, or retired since) keeps it as a chip of its own.
-  // Two balls of the same name show their weights: "Phaze II (15 lb)".
-  const withName = (list, name) => (list.length ? [...list.map((b) => ballLabel(b, db.balls)), ...(name && !ballByName(list, name) ? [name] : [])] : []);
-  const strikeNames = withName(strikeBalls, s.ball);
-  const spareNames = withName(spareBalls, s.spareBallName);
-  let ballPick = s.ball;
-  let sparePick = s.spareBallName ?? '';
-  const moreSub = () => [ballPick && esc(ballPick), 'date, ball, oil, notes'].filter(Boolean).join(' · ');
+  // With your balls saved, the ball is picked from chips, House ball (with its weight) among them.
+  // A session that names a ball that isn't one of them (typed before, or retired since) keeps it
+  // as a chip of its own. Two balls of the same name show their weights: "Phaze II (15 lb)".
+  // The spare ball is offered whenever the ball is, since a house ball is a common spare ball.
+  const ballChipsOn = strikeBalls.length > 0;
+  const spareChipsOn = ballChipsOn || spareBalls.length > 0;
+  const withName = (list, name) => [...list.map((b) => ballLabel(b, db.balls)), ...(name && !ballByName(list, name) && !isHouse(name) ? [name] : [])];
+  const strikeNames = ballChipsOn ? withName(strikeBalls, s.ball) : [];
+  const spareNames = spareChipsOn ? withName(spareBalls, s.spareBallName) : [];
+  // What each field has picked: a chip's name, or the house ball (its weight is in its box).
+  const picks = {
+    ball: { name: isHouse(s.ball) ? '' : s.ball, house: ballChipsOn && isHouse(s.ball) },
+    spare: { name: isHouse(s.spareBallName) ? '' : s.spareBallName ?? '', house: spareChipsOn && isHouse(s.spareBallName) },
+  };
+  // The name a field saves: the chip picked, or the house ball with the weight typed (null when
+  // that isn't a ball weight).
+  const pickedName = (kind) => {
+    const p = picks[kind];
+    if (!p.house) return p.name;
+    const v = root.querySelector(`#${kind}HouseWeight`).value.trim();
+    const w = Number(v);
+    if (!v) return houseLabel(null);
+    return Number.isInteger(w) && w >= HOUSE_MIN && w <= HOUSE_MAX ? houseLabel(w) : null;
+  };
+  const moreSub = () => {
+    const ball = ballChipsOn ? pickedName('ball') ?? houseLabel(null) : s.ball;
+    return [ball && esc(ball), 'date, ball, oil, notes'].filter(Boolean).join(' · ');
+  };
 
   root.innerHTML = `
     ${topbar({ back: existing ? `#/session/${existing.id}` : '#/', title: existing ? 'Edit session' : 'New session' })}
@@ -120,16 +159,17 @@ export function renderForm(root, sid) {
       </div>`}
       </div>
       <details class="card more" id="sessionMore"${existing ? ' open' : ''}>
-        <summary>More details <small id="moreSub">${moreSub()}</small></summary>
+        <summary>More details <small id="moreSub"></small></summary>
         <div class="field">
           <label for="date">Date</label>
           <input id="date" name="date" type="date" value="${esc(s.date)}">
           ${existing && existing.games.length > 1 ? `<p class="hint" id="dateHint">This moves all ${existing.games.length} games. Only one on the wrong date? Open that game and tap Move to another date.</p>` : ''}
         </div>
-        ${strikeNames.length ? `
+        ${ballChipsOn ? `
         <div class="field">
           <label id="ballLabel">Ball</label>
-          <div class="seg wrap ball-picks" id="ballPick" role="group" aria-labelledby="ballLabel">${ballChips(strikeNames, ballPick, 'ball')}</div>
+          <div class="seg wrap ball-picks" id="ballPick" role="group" aria-labelledby="ballLabel">${ballChips(strikeNames, picks.ball.name, picks.ball.house, 'ball')}</div>
+          ${houseWeightBox('ball', s.ball, picks.ball.house)}
         </div>` : `
         <div class="field">
           <label for="ball">Ball</label>
@@ -137,10 +177,11 @@ export function renderForm(root, sid) {
           <datalist id="balls">${distinct('ball').map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
           <p class="hint">Save the balls you own in Settings → My balls to pick them here with one tap.</p>
         </div>`}
-        ${spareNames.length ? `
+        ${spareChipsOn ? `
         <div class="field">
           <label id="spareLabel">Spare ball</label>
-          <div class="seg wrap ball-picks" id="sparePick" role="group" aria-labelledby="spareLabel">${ballChips(spareNames, sparePick, 'spare')}</div>
+          <div class="seg wrap ball-picks" id="sparePick" role="group" aria-labelledby="spareLabel">${ballChips(spareNames, picks.spare.name, picks.spare.house, 'spare')}</div>
+          ${houseWeightBox('spare', s.spareBallName, picks.spare.house)}
         </div>` : ''}
         <div class="field">
           <label for="oil">Oil pattern ${infoButton('oil')}</label>
@@ -189,25 +230,36 @@ export function renderForm(root, sid) {
     oilHint.hidden = !oilHint.textContent;
   });
 
-  // Ball chips: one pick at a time, tap the picked one again for none.
-  const pickChips = (box, picked) => box?.querySelectorAll('.chip').forEach((b) => {
-    const on = (b.dataset.ballPick ?? b.dataset.sparePick) === picked;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', String(on));
-  });
-  root.querySelector('#ballPick')?.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-ball-pick]');
-    if (!b) return;
-    ballPick = ballPick === b.dataset.ballPick ? '' : b.dataset.ballPick;
-    pickChips(e.currentTarget, ballPick);
-    root.querySelector('#moreSub').innerHTML = moreSub();
-  });
-  root.querySelector('#sparePick')?.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-spare-pick]');
-    if (!b) return;
-    sparePick = sparePick === b.dataset.sparePick ? '' : b.dataset.sparePick;
-    pickChips(e.currentTarget, sparePick);
-  });
+  // Ball chips: one pick at a time, tap the picked one again for none. House ball shows its
+  // weight box; an empty box is asked for right away.
+  root.querySelector('#moreSub').innerHTML = moreSub();
+  for (const kind of ['ball', 'spare']) {
+    const box = root.querySelector(`#${kind}Pick`);
+    if (!box) continue;
+    const weight = root.querySelector(`#${kind}HouseWeight`);
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('.chip');
+      if (!b) return;
+      const p = picks[kind];
+      if (b.hasAttribute(`data-${kind}-house`)) {
+        p.house = !p.house;
+        p.name = '';
+      } else {
+        const name = b.getAttribute(`data-${kind}-pick`);
+        p.name = p.name === name ? '' : name;
+        p.house = false;
+      }
+      box.querySelectorAll('.chip').forEach((c) => {
+        const on = c.hasAttribute(`data-${kind}-house`) ? p.house : c.getAttribute(`data-${kind}-pick`) === p.name;
+        c.classList.toggle('on', on);
+        c.setAttribute('aria-pressed', String(on));
+      });
+      root.querySelector(`#${kind}HouseRow`).hidden = !p.house;
+      if (p.house && !weight.value) weight.focus();
+      root.querySelector('#moreSub').innerHTML = moreSub();
+    });
+    weight.addEventListener('input', () => { root.querySelector('#moreSub').innerHTML = moreSub(); });
+  }
 
   root.querySelector('#logLevel')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-log]');
@@ -220,10 +272,20 @@ export function renderForm(root, sid) {
   root.querySelector('#sessionForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    // A house ball's weight that isn't one: More details opens on it.
+    const badWeight = ['ball', 'spare'].find((kind) => picks[kind].house && pickedName(kind) == null);
+    if (badWeight) {
+      root.querySelector('#sessionMore').open = true;
+      root.querySelector(`#${badWeight}HouseWeight`).focus();
+      toast(`House balls weigh ${HOUSE_MIN} to ${HOUSE_MAX} lb`);
+      return;
+    }
     // The date sits in the folded section, so an emptied box can't block the form: it means today.
     const fields = {
       date: f.date || todayISO(), center: f.center.trim(), lane: fmtLanes(f.lane),
-      ball: strikeNames.length ? ballPick : f.ball.trim(), spareBallName: sparePick,
+      ball: ballChipsOn ? pickedName('ball') : f.ball.trim(),
+      // Without the spare ball field, a session keeps the one it had.
+      spareBallName: spareChipsOn ? pickedName('spare') : existing?.spareBallName ?? '',
       oil: f.oil, oilLength: f.oil === 'Unknown' ? null : oilFeet(f.oilLength ?? ''), notes: f.notes.trim(),
       // With league off the switch isn't shown, so a session keeps what it was.
       league: leagueOn ? f.league === 'on' : !!existing?.league,
